@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "MyFirstApp",
-    "slug": "MyFirstApp",
+    "name": "Venture",
+    "slug": "venture",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myfirstapp",
+    "scheme": "venture",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
