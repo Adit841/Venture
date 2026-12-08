@@ -8,6 +8,7 @@ import {
   getRestDaySetting,
   setRestDaySetting,
 } from '@/game/daily-rollover-engine';
+import { getRankProgressSnapshot } from '@/game/rank-engine';
 import type {
   DailyQuest,
   Hunter,
@@ -90,6 +91,7 @@ type DailyQuestRow = {
   unit: string;
   timer_seconds: number | null;
   proof_type: ProofType;
+  rejection_reason: string | null;
 };
 
 function mapDailyQuest(row: DailyQuestRow): DailyQuest {
@@ -107,6 +109,7 @@ function mapDailyQuest(row: DailyQuestRow): DailyQuest {
     unit: row.unit,
     timerSeconds: row.timer_seconds,
     proofType: row.proof_type,
+    rejectionReason: row.rejection_reason,
   };
 }
 
@@ -136,12 +139,39 @@ export async function getStatusSnapshot(db: SQLiteDatabase): Promise<StatusSnaps
     (await db.getFirstAsync<HunterRow>('SELECT * FROM hunter WHERE id = 1')) ?? hunterRow;
   const hunter = mapHunter(hunterFresh);
 
+  const rankProgress = await getRankProgressSnapshot(db);
+  const rankProgressView =
+    'ok' in rankProgress
+      ? {
+          nextRank: null,
+          nextMinLevel: null,
+          trialUiStatus: 'locked' as const,
+          instructions: null,
+          trialType: null,
+          benchmarkValue: null,
+          benchmarkUnit: null,
+          rejectionReason: null,
+          activeTrialId: null,
+        }
+      : {
+          nextRank: rankProgress.nextRank,
+          nextMinLevel: rankProgress.nextRequirement?.minLevel ?? null,
+          trialUiStatus: rankProgress.trialUiStatus,
+          instructions: rankProgress.nextRequirement?.instructions ?? null,
+          trialType: rankProgress.nextRequirement?.trialType ?? null,
+          benchmarkValue: rankProgress.nextRequirement?.benchmarkValue ?? null,
+          benchmarkUnit: rankProgress.nextRequirement?.benchmarkUnit ?? null,
+          rejectionReason: rankProgress.lastRejectedTrial?.rejectionReason ?? null,
+          activeTrialId: rankProgress.activeTrial?.id ?? null,
+        };
+
   return {
     hunter,
     stats: mapStats(statsRow),
     todayCompleted: counts?.completed ?? 0,
     todayTotal: counts?.total ?? 0,
     xpToNextLevel: xpRequiredForLevel(hunter.level),
+    rankProgress: rankProgressView,
   };
 }
 
@@ -164,7 +194,8 @@ export async function getTodayQuests(db: SQLiteDatabase): Promise<DailyQuest[]> 
        qt.target_value,
        qt.unit,
        qt.timer_seconds,
-       qt.proof_type
+       qt.proof_type,
+       qi.rejection_reason
      FROM quest_instance qi
      INNER JOIN quest_template qt ON qt.id = qi.template_id
      WHERE qi.date = ?
@@ -184,6 +215,7 @@ export async function getPendingQuestApprovals(
     date: string;
     proofUri: string | null;
     proofType: ProofType;
+    submittedAt: string | null;
     xp: number;
     gold: number;
     category: QuestCategory;
@@ -195,6 +227,7 @@ export async function getPendingQuestApprovals(
     date: string;
     proof_uri: string | null;
     proof_type: ProofType;
+    submitted_at: string | null;
     xp: number;
     gold: number;
     category: QuestCategory;
@@ -205,6 +238,7 @@ export async function getPendingQuestApprovals(
        qi.date,
        qi.proof_uri,
        qt.proof_type,
+       qi.submitted_at,
        qt.xp,
        qt.gold,
        qt.category
@@ -220,6 +254,7 @@ export async function getPendingQuestApprovals(
     date: row.date,
     proofUri: row.proof_uri,
     proofType: row.proof_type,
+    submittedAt: row.submitted_at,
     xp: row.xp,
     gold: row.gold,
     category: row.category,
@@ -329,7 +364,8 @@ export async function getQuestLogEntries(db: SQLiteDatabase): Promise<QuestLogEn
        qt.target_value,
        qt.unit,
        qt.timer_seconds,
-       qt.proof_type
+       qt.proof_type,
+       qi.rejection_reason
      FROM quest_instance qi
      INNER JOIN quest_template qt ON qt.id = qi.template_id
      ORDER BY qi.date DESC, qi.id DESC`
@@ -629,6 +665,9 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   const questApprovals = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM quest_instance WHERE status = 'awaiting_approval'`
   );
+  const rankApprovals = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM rank_trial WHERE status = 'awaiting_approval'`
+  );
   const rewards = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM reward WHERE active = 1`
   );
@@ -650,7 +689,10 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   const completed = weekStats?.completed ?? 0;
 
   return {
-    pendingApprovals: (rewardApprovals?.total ?? 0) + (questApprovals?.total ?? 0),
+    pendingApprovals:
+      (rewardApprovals?.total ?? 0) +
+      (questApprovals?.total ?? 0) +
+      (rankApprovals?.total ?? 0),
     activeRewards: rewards?.total ?? 0,
     questTemplates: templates?.total ?? 0,
     weeklyCompletionRate: total > 0 ? Math.round((completed / total) * 100) : 0,

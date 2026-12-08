@@ -5,12 +5,13 @@ import {
   DEFAULT_RANK,
   DEFAULT_TITLE,
 } from '@/constants/game';
+import { DEFAULT_RANK_REQUIREMENTS } from '@/constants/ranks';
 import {
   planQuestInstanceDedupe,
   type QuestInstanceDedupeRow,
 } from '@/db/quest-instance-dedupe';
 
-const DATABASE_VERSION = 8;
+const DATABASE_VERSION = 11;
 
 /** Fallback when a legacy reward_request has no matching reward row. */
 export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
@@ -119,6 +120,232 @@ export async function hasPhase3Schema(db: SQLiteDatabase): Promise<boolean> {
   return names.has('gold_cost') && names.has('reward_title') && names.has('resolved_at');
 }
 
+/**
+ * Idempotent Phase 4 schema repair for proof submission metadata.
+ * Adds submitted_at / rejection_reason when missing. Preserves proof_uri data.
+ */
+export async function ensurePhase4Schema(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(quest_instance)`);
+  // Fresh DB before v0 seed has no quest_instance yet — nothing to repair.
+  if (columns.length === 0) {
+    return;
+  }
+
+  const names = new Set(columns.map((column) => column.name));
+
+  // Keep DDL outside nested transactions — web/wa-sqlite can fail to persist
+  // ALTER TABLE when nested inside withTransactionAsync.
+  if (!names.has('submitted_at')) {
+    await db.execAsync(`ALTER TABLE quest_instance ADD COLUMN submitted_at TEXT`);
+  }
+  if (!names.has('rejection_reason')) {
+    await db.execAsync(`ALTER TABLE quest_instance ADD COLUMN rejection_reason TEXT`);
+  }
+}
+
+export async function hasPhase4Schema(db: SQLiteDatabase): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(quest_instance)`);
+  if (columns.length === 0) {
+    return false;
+  }
+  const names = new Set(columns.map((column) => column.name));
+  return names.has('submitted_at') && names.has('rejection_reason');
+}
+
+/**
+ * Idempotent Phase 5 schema: rank requirements, trials, and advancement history.
+ * Does not rewrite hunter.rank / level / xp / stats.
+ *
+ * Trial rows snapshot requirement fields at submit time so later Admin edits
+ * cannot silently change what a pending trial was attempting.
+ */
+export async function ensurePhase5Schema(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+CREATE TABLE IF NOT EXISTS rank_requirement (
+  to_rank TEXT PRIMARY KEY NOT NULL,
+  min_level INTEGER NOT NULL,
+  trial_type TEXT NOT NULL,
+  benchmark_value REAL,
+  benchmark_unit TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL,
+  quest_template_id INTEGER,
+  sort_order INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (quest_template_id) REFERENCES quest_template(id)
+);
+
+CREATE TABLE IF NOT EXISTS rank_trial (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  from_rank TEXT NOT NULL,
+  to_rank TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'awaiting_approval',
+  note TEXT,
+  result_value REAL,
+  submitted_at TEXT NOT NULL,
+  resolved_at TEXT,
+  rejection_reason TEXT,
+  requirement_trial_type TEXT,
+  requirement_min_level INTEGER,
+  requirement_benchmark_value REAL,
+  requirement_benchmark_unit TEXT,
+  requirement_instructions TEXT,
+  requirement_quest_template_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS rank_advancement (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  from_rank TEXT NOT NULL,
+  to_rank TEXT NOT NULL,
+  trial_id INTEGER,
+  advanced_at TEXT NOT NULL,
+  FOREIGN KEY (trial_id) REFERENCES rank_trial(id)
+);
+`);
+
+  // Additive repair for DBs that created rank_trial before snapshot columns landed.
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(rank_trial)`);
+  if (columns.length === 0) {
+    return;
+  }
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('requirement_trial_type')) {
+    await db.execAsync(`ALTER TABLE rank_trial ADD COLUMN requirement_trial_type TEXT`);
+  }
+  if (!names.has('requirement_min_level')) {
+    await db.execAsync(`ALTER TABLE rank_trial ADD COLUMN requirement_min_level INTEGER`);
+  }
+  if (!names.has('requirement_benchmark_value')) {
+    await db.execAsync(`ALTER TABLE rank_trial ADD COLUMN requirement_benchmark_value REAL`);
+  }
+  if (!names.has('requirement_benchmark_unit')) {
+    await db.execAsync(`ALTER TABLE rank_trial ADD COLUMN requirement_benchmark_unit TEXT`);
+  }
+  if (!names.has('requirement_instructions')) {
+    await db.execAsync(`ALTER TABLE rank_trial ADD COLUMN requirement_instructions TEXT`);
+  }
+  if (!names.has('requirement_quest_template_id')) {
+    await db.execAsync(
+      `ALTER TABLE rank_trial ADD COLUMN requirement_quest_template_id INTEGER`
+    );
+  }
+}
+
+export async function hasPhase5Schema(db: SQLiteDatabase): Promise<boolean> {
+  const req = await db.getFirstAsync<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rank_requirement'`
+  );
+  const trial = await db.getFirstAsync<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rank_trial'`
+  );
+  const adv = await db.getFirstAsync<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rank_advancement'`
+  );
+  return Boolean(req && trial && adv);
+}
+
+/** Seed default rank ladder rows once (idempotent by to_rank). */
+export async function ensureRankRequirementSeeds(db: SQLiteDatabase): Promise<void> {
+  // Table may not exist yet on a brand-new DB before Phase 5 DDL.
+  if (!(await hasPhase5Schema(db))) {
+    return;
+  }
+
+  for (const seed of DEFAULT_RANK_REQUIREMENTS) {
+    const existing = await db.getFirstAsync<{ to_rank: string }>(
+      `SELECT to_rank FROM rank_requirement WHERE to_rank = ? LIMIT 1`,
+      seed.toRank
+    );
+    if (existing) {
+      continue;
+    }
+    await db.runAsync(
+      `INSERT INTO rank_requirement
+        (to_rank, min_level, trial_type, benchmark_value, benchmark_unit, instructions, quest_template_id, sort_order, active)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 1)`,
+      seed.toRank,
+      seed.minLevel,
+      seed.trialType,
+      seed.benchmarkValue,
+      seed.benchmarkUnit,
+      seed.instructions,
+      seed.sortOrder
+    );
+  }
+}
+
+/** Seed proof-required demo templates once (idempotent by title). */
+async function ensureProofQuestTemplates(db: SQLiteDatabase): Promise<void> {
+  const proofTemplates: {
+    title: string;
+    description: string;
+    category: string;
+    statRewards: string;
+    xp: number;
+    gold: number;
+    targetValue: number;
+    unit: string;
+    proofType: 'photo' | 'video' | 'note';
+  }[] = [
+    {
+      title: 'Make Your Bed',
+      description: 'Straighten sheets and pillows, then submit a photo as proof.',
+      category: 'discipline',
+      statRewards: JSON.stringify({ discipline: 1 }),
+      xp: 15,
+      gold: 4,
+      targetValue: 1,
+      unit: 'times',
+      proofType: 'photo',
+    },
+    {
+      title: 'Practice Form Check',
+      description: 'Film a short clip of your exercise form for parent review.',
+      category: 'physical',
+      statRewards: JSON.stringify({ str: 1 }),
+      xp: 20,
+      gold: 5,
+      targetValue: 1,
+      unit: 'clips',
+      proofType: 'video',
+    },
+    {
+      title: 'Reflect on Today',
+      description: 'Write a short note about one thing you finished well.',
+      category: 'intelligence',
+      statRewards: JSON.stringify({ int: 1 }),
+      xp: 12,
+      gold: 3,
+      targetValue: 1,
+      unit: 'notes',
+      proofType: 'note',
+    },
+  ];
+
+  for (const quest of proofTemplates) {
+    const existing = await db.getFirstAsync<{ id: number }>(
+      `SELECT id FROM quest_template WHERE title = ? LIMIT 1`,
+      quest.title
+    );
+    if (existing) {
+      continue;
+    }
+    await db.runAsync(
+      `INSERT INTO quest_template
+        (title, description, category, stat_rewards, xp, gold, target_value, unit, timer_seconds, proof_type, daily_cap, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, 1)`,
+      quest.title,
+      quest.description,
+      quest.category,
+      quest.statRewards,
+      quest.xp,
+      quest.gold,
+      quest.targetValue,
+      quest.unit,
+      quest.proofType
+    );
+  }
+}
+
 function daysAgoIsoDate(days: number): string {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() - days);
@@ -189,6 +416,8 @@ CREATE TABLE quest_instance (
   status TEXT NOT NULL DEFAULT 'pending',
   proof_uri TEXT,
   completed_at TEXT,
+  submitted_at TEXT,
+  rejection_reason TEXT,
   FOREIGN KEY (template_id) REFERENCES quest_template(id)
 );
 
@@ -567,6 +796,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     currentDbVersion = 8;
   }
 
+  if (currentDbVersion === 8) {
+    // Phase 4: proof submission metadata + proof-required demo templates.
+    await ensurePhase4Schema(db);
+    await ensureProofQuestTemplates(db);
+    currentDbVersion = 9;
+  }
+
+  if (currentDbVersion === 9) {
+    // Phase 5: rank requirements, trials, advancement history + default ladder seeds.
+    await ensurePhase5Schema(db);
+    await ensureRankRequirementSeeds(db);
+    currentDbVersion = 10;
+  }
+
+  if (currentDbVersion === 10) {
+    // Phase 5.1: snapshot requirement fields onto rank_trial (additive).
+    await ensurePhase5Schema(db);
+    currentDbVersion = 11;
+  }
+
   if (currentDbVersion !== DATABASE_VERSION) {
     throw new Error(
       `DB migration incomplete: reached version ${currentDbVersion}, expected ${DATABASE_VERSION}`
@@ -580,4 +829,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   // Always re-check — catches version jumps / web VFS DDL that did not persist.
   await ensurePhase2Schema(db);
   await ensurePhase3Schema(db);
+  await ensurePhase4Schema(db);
+  await ensureProofQuestTemplates(db);
+  await ensurePhase5Schema(db);
+  await ensureRankRequirementSeeds(db);
 }

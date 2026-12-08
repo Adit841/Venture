@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ProofSubmissionPanel } from '@/components/quests/proof-submission-panel';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useResponsive } from '@/hooks/use-responsive';
+import type { CompleteQuestInput } from '@/game/types';
 import type { DailyQuest, QuestCategory, QuestStatus } from '@/types/hunter';
 
 const CATEGORY_COLORS: Record<QuestCategory, string> = {
@@ -20,7 +22,7 @@ const CATEGORY_LABELS: Record<QuestCategory, string> = {
 const STATUS_LABELS: Record<QuestStatus, string> = {
   pending: 'PENDING',
   completed: 'CLEARED',
-  awaiting_approval: 'AWAITING',
+  awaiting_approval: 'AWAITING APPROVAL',
   approved: 'APPROVED',
   missed: 'MISSED',
 };
@@ -35,7 +37,7 @@ type QuestCardProps = {
   quest: DailyQuest;
   onComplete: (
     questId: number,
-    input?: { timerCompleted?: boolean }
+    input?: CompleteQuestInput
   ) => void | Promise<unknown>;
 };
 
@@ -44,11 +46,13 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
   const isDone = quest.status === 'completed' || quest.status === 'approved';
   const isAwaiting = quest.status === 'awaiting_approval';
   const isPending = quest.status === 'pending';
+  const needsProof = quest.proofType !== 'none';
   const needsTimer = quest.timerSeconds != null && quest.timerSeconds > 0;
   const [remaining, setRemaining] = useState(quest.timerSeconds ?? 0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerFinished, setTimerFinished] = useState(!needsTimer);
   const [submitting, setSubmitting] = useState(false);
+  const [showProofPanel, setShowProofPanel] = useState(false);
 
   useEffect(() => {
     if (!timerRunning) {
@@ -70,12 +74,14 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
   }, [timerRunning]);
 
   const timerReady = !needsTimer || timerFinished;
-  const canComplete = isPending && timerReady && !submitting;
+  const canStartProof = isPending && timerReady && !submitting && needsProof;
+  const canCompleteOrdinary = isPending && timerReady && !submitting && !needsProof;
+  const proofPanelOpen = showProofPanel && isPending;
   const categoryColor = CATEGORY_COLORS[quest.category];
 
-  let completeLabel = 'COMPLETE QUEST';
+  let completeLabel = needsProof ? 'SUBMIT PROOF' : 'COMPLETE QUEST';
   if (isDone) {
-    completeLabel = 'QUEST CLEARED';
+    completeLabel = quest.status === 'approved' ? 'APPROVED' : 'QUEST CLEARED';
   } else if (isAwaiting) {
     completeLabel = 'AWAITING APPROVAL';
   } else if (submitting) {
@@ -111,8 +117,23 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
         <Text style={styles.meta}>
           TARGET {quest.targetValue} {quest.unit.toUpperCase()}
         </Text>
-        <Text style={styles.reward}>+{quest.xp} XP · +{quest.gold} G</Text>
+        <Text style={styles.reward}>
+          +{quest.xp} XP · +{quest.gold} G
+        </Text>
       </View>
+
+      {needsProof && (
+        <Text style={styles.proofBadge}>
+          PROOF REQUIRED · {quest.proofType.toUpperCase()}
+        </Text>
+      )}
+
+      {quest.rejectionReason && isPending && (
+        <View style={styles.rejectBox}>
+          <Text style={styles.rejectLabel}>REJECTED — TRY AGAIN</Text>
+          <Text style={styles.rejectText}>{quest.rejectionReason}</Text>
+        </View>
+      )}
 
       {quest.category === 'physical' && (
         <View style={styles.tipBox}>
@@ -135,34 +156,76 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
             </Pressable>
           )}
           {timerRunning && <Text style={styles.timerHint}>Quest timer running...</Text>}
-          {timerFinished && <Text style={styles.timerHint}>Timer complete. Claim reward.</Text>}
+          {timerFinished && (
+            <Text style={styles.timerHint}>
+              {needsProof ? 'Timer complete. Submit your proof.' : 'Timer complete. Claim reward.'}
+            </Text>
+          )}
         </View>
       )}
 
-      <Pressable
-        disabled={!canComplete}
-        onPress={() => {
-          if (!canComplete || !timerReady) {
-            return;
-          }
-          setSubmitting(true);
-          void Promise.resolve(
-            onComplete(quest.id, {
-              timerCompleted: timerReady,
-            })
-          ).finally(() => {
-            setSubmitting(false);
-          });
-        }}
-        style={({ pressed }) => [
-          styles.completeBtn,
-          !canComplete && styles.completeBtnDisabled,
-          pressed && canComplete && styles.pressed,
-        ]}>
-        <Text style={[styles.completeBtnText, !canComplete && styles.completeBtnTextDisabled]}>
-          {completeLabel}
+      {isAwaiting && (
+        <Text style={styles.awaitingHint}>
+          Proof sent. A parent will review it soon. No rewards yet.
         </Text>
-      </Pressable>
+      )}
+
+      {proofPanelOpen && needsProof && quest.proofType !== 'none' ? (
+        <ProofSubmissionPanel
+          questId={quest.id}
+          proofType={quest.proofType}
+          disabled={submitting}
+          onCancel={() => setShowProofPanel(false)}
+          onSubmit={async (proofSubmission) => {
+            setSubmitting(true);
+            try {
+              return await onComplete(quest.id, {
+                timerCompleted: timerReady,
+                proofSubmission,
+              });
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        />
+      ) : (
+        <Pressable
+          disabled={needsProof ? !canStartProof : !canCompleteOrdinary}
+          onPress={() => {
+            if (needsProof) {
+              if (!canStartProof) return;
+              setShowProofPanel(true);
+              return;
+            }
+            if (!canCompleteOrdinary || !timerReady) {
+              return;
+            }
+            setSubmitting(true);
+            void Promise.resolve(
+              onComplete(quest.id, {
+                timerCompleted: timerReady,
+              })
+            ).finally(() => {
+              setSubmitting(false);
+            });
+          }}
+          style={({ pressed }) => [
+            styles.completeBtn,
+            (needsProof ? !canStartProof : !canCompleteOrdinary) && styles.completeBtnDisabled,
+            pressed &&
+              (needsProof ? canStartProof : canCompleteOrdinary) &&
+              styles.pressed,
+          ]}>
+          <Text
+            style={[
+              styles.completeBtnText,
+              (needsProof ? !canStartProof : !canCompleteOrdinary) &&
+                styles.completeBtnTextDisabled,
+            ]}>
+            {completeLabel}
+          </Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -246,6 +309,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  proofBadge: {
+    color: SystemColors.glow,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  rejectBox: {
+    backgroundColor: SystemColors.panelElevated,
+    borderWidth: 1,
+    borderColor: SystemColors.danger,
+    borderRadius: 10,
+    padding: Spacing.three,
+    gap: 4,
+  },
+  rejectLabel: {
+    color: SystemColors.danger,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  rejectText: {
+    color: SystemColors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   tipBox: {
     marginTop: Spacing.one,
     backgroundColor: SystemColors.panelElevated,
@@ -293,6 +383,12 @@ const styles = StyleSheet.create({
     color: SystemColors.textSecondary,
     fontFamily: Fonts.mono,
     fontSize: 11,
+  },
+  awaitingHint: {
+    color: SystemColors.gold,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    lineHeight: 16,
   },
   secondaryBtn: {
     marginTop: Spacing.one,

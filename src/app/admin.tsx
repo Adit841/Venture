@@ -10,19 +10,34 @@ import {
 } from 'react-native';
 
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
+import { ProofPreview } from '@/components/quests/proof-preview';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { ISO_WEEKDAYS } from '@/constants/weekdays';
 import { useAdmin } from '@/hooks/use-admin';
 import { useResponsive } from '@/hooks/use-responsive';
-import type { AdminPanel, Reward } from '@/types/hunter';
+import type { AdminPanel, Rank, RankRequirement, RankTrialType, Reward } from '@/types/hunter';
+
+function formatSubmittedAt(iso: string | null, questDate: string): string {
+  if (!iso) {
+    return `Quest date ${questDate}`;
+  }
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return `Submitted ${iso}`;
+  }
+  return `Submitted ${parsed.toLocaleString()}`;
+}
 
 const PANELS: { key: AdminPanel; label: string; short: string }[] = [
   { key: 'overview', label: 'OVERVIEW', short: 'HOME' },
   { key: 'quests', label: 'QUESTS', short: 'QUESTS' },
   { key: 'rewards', label: 'REWARDS', short: 'REWARDS' },
   { key: 'approvals', label: 'APPROVALS', short: 'APPROVE' },
+  { key: 'ranks', label: 'RANKS', short: 'RANKS' },
   { key: 'settings', label: 'SETTINGS', short: 'SETTINGS' },
 ];
+
+const TRIAL_TYPES: RankTrialType[] = ['reps', 'duration', 'quest', 'custom'];
 
 export default function AdminScreen() {
   const {
@@ -33,12 +48,16 @@ export default function AdminScreen() {
     rewards,
     requests,
     questApprovals,
+    rankRequirements,
+    rankTrials,
+    rankProgress,
     restDay,
     shields,
     failedDates,
     hunterGold,
     loading,
     rewardActionError,
+    rankActionError,
     unlock,
     lock,
     toggleReward,
@@ -46,6 +65,8 @@ export default function AdminScreen() {
     editReward,
     resolveRequest,
     resolveQuestApproval,
+    resolveRankTrial,
+    saveRankRequirement,
     saveRestDay,
     applyShield,
   } = useAdmin();
@@ -57,6 +78,27 @@ export default function AdminScreen() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCost, setEditCost] = useState('');
+  const [rejectingQuestId, setRejectingQuestId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectingRankTrialId, setRejectingRankTrialId] = useState<number | null>(null);
+  const [rankRejectReason, setRankRejectReason] = useState('');
+  const [editingRank, setEditingRank] = useState<Rank | null>(null);
+  const [rankMinLevel, setRankMinLevel] = useState('');
+  const [rankTrialType, setRankTrialType] = useState<RankTrialType>('reps');
+  const [rankBenchmark, setRankBenchmark] = useState('');
+  const [rankUnit, setRankUnit] = useState('');
+  const [rankInstructions, setRankInstructions] = useState('');
+  const [rankQuestTemplateId, setRankQuestTemplateId] = useState('');
+
+  const startRankEdit = (req: RankRequirement) => {
+    setEditingRank(req.toRank);
+    setRankMinLevel(String(req.minLevel));
+    setRankTrialType(req.trialType);
+    setRankBenchmark(req.benchmarkValue != null ? String(req.benchmarkValue) : '');
+    setRankUnit(req.benchmarkUnit);
+    setRankInstructions(req.instructions);
+    setRankQuestTemplateId(req.questTemplateId != null ? String(req.questTemplateId) : '');
+  };
 
   const startEdit = (reward: Reward) => {
     setEditingId(reward.id);
@@ -290,27 +332,164 @@ export default function AdminScreen() {
                     <Text style={styles.cardTitle}>{item.title}</Text>
                     <Text style={styles.cardMeta}>
                       {item.category.toUpperCase()} · +{item.xp} XP · +{item.gold} G ·{' '}
-                      {item.date}
+                      {item.proofType.toUpperCase()}
                     </Text>
-                    {item.proofUri ? (
-                      <Text style={styles.cardDesc}>Proof: {item.proofUri}</Text>
+                    <Text style={styles.cardDesc}>
+                      {formatSubmittedAt(item.submittedAt, item.date)}
+                    </Text>
+                    <ProofPreview
+                      proofType={item.proofType}
+                      proofUri={item.proofUri}
+                      compact
+                    />
+                    {rejectingQuestId === item.id ? (
+                      <View style={styles.rejectConfirm}>
+                        <Text style={styles.cardDesc}>
+                          Reject this proof? The hunter can try again.
+                        </Text>
+                        <TextInput
+                          value={rejectReason}
+                          onChangeText={setRejectReason}
+                          placeholder="Optional reason"
+                          placeholderTextColor={SystemColors.textMuted}
+                          style={styles.fieldInput}
+                        />
+                        <View style={styles.rowGap}>
+                          <Pressable
+                            style={styles.rejectBtn}
+                            onPress={() => {
+                              void resolveQuestApproval(item.id, 'rejected', {
+                                reason: rejectReason,
+                              }).then((result) => {
+                                if (result.ok) {
+                                  setRejectingQuestId(null);
+                                  setRejectReason('');
+                                }
+                              });
+                            }}>
+                            <Text style={styles.rejectText}>CONFIRM REJECT</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.secondaryBtn}
+                            onPress={() => {
+                              setRejectingQuestId(null);
+                              setRejectReason('');
+                            }}>
+                            <Text style={styles.secondaryBtnText}>CANCEL</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => {
+                            void resolveQuestApproval(item.id, 'approved');
+                          }}>
+                          <Text style={styles.primaryBtnText}>APPROVE</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => {
+                            setRejectingQuestId(item.id);
+                            setRejectReason('');
+                          }}>
+                          <Text style={styles.rejectText}>REJECT</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                ))
+              )}
+
+              <Text style={[styles.note, { marginTop: Spacing.two }]}>Rank trials</Text>
+              {rankTrials.length === 0 ? (
+                <Text style={styles.hint}>[ No rank trials awaiting approval ]</Text>
+              ) : (
+                rankTrials.map((trial) => (
+                  <View key={`rank-trial-${trial.id}`} style={styles.card}>
+                    <Text style={styles.cardTitle}>
+                      Rank {trial.fromRank} → {trial.toRank}
+                    </Text>
+                    <Text style={styles.cardMeta}>
+                      Submitted {new Date(trial.submittedAt).toLocaleString()}
+                    </Text>
+                    {trial.requirementTrialType ? (
+                      <Text style={styles.cardMeta}>
+                        Snapshotted trial: {trial.requirementTrialType.toUpperCase()}
+                        {trial.requirementBenchmarkValue != null
+                          ? ` · ${trial.requirementBenchmarkValue}${
+                              trial.requirementBenchmarkUnit
+                                ? ` ${trial.requirementBenchmarkUnit}`
+                                : ''
+                            }`
+                          : ''}
+                        {trial.requirementMinLevel != null
+                          ? ` · LV ${trial.requirementMinLevel}+`
+                          : ''}
+                      </Text>
                     ) : null}
-                    <View style={styles.rowGap}>
-                      <Pressable
-                        style={styles.approveBtn}
-                        onPress={() => {
-                          void resolveQuestApproval(item.id, 'approved');
-                        }}>
-                        <Text style={styles.primaryBtnText}>APPROVE</Text>
-                      </Pressable>
-                      <Pressable
-                        style={styles.rejectBtn}
-                        onPress={() => {
-                          void resolveQuestApproval(item.id, 'rejected');
-                        }}>
-                        <Text style={styles.rejectText}>REJECT</Text>
-                      </Pressable>
-                    </View>
+                    {trial.requirementInstructions ? (
+                      <Text style={styles.cardDesc}>{trial.requirementInstructions}</Text>
+                    ) : null}
+                    {trial.note ? <Text style={styles.cardDesc}>Note: {trial.note}</Text> : null}
+                    {trial.resultValue != null ? (
+                      <Text style={styles.cardDesc}>Result: {trial.resultValue}</Text>
+                    ) : null}
+                    {rejectingRankTrialId === trial.id ? (
+                      <View style={styles.rejectConfirm}>
+                        <Text style={styles.cardDesc}>Reject this rank trial?</Text>
+                        <TextInput
+                          value={rankRejectReason}
+                          onChangeText={setRankRejectReason}
+                          placeholder="Optional reason"
+                          placeholderTextColor={SystemColors.textMuted}
+                          style={styles.fieldInput}
+                        />
+                        <View style={styles.rowGap}>
+                          <Pressable
+                            style={styles.rejectBtn}
+                            onPress={() => {
+                              void resolveRankTrial(trial.id, 'rejected', rankRejectReason).then(
+                                (result) => {
+                                  if (result.ok) {
+                                    setRejectingRankTrialId(null);
+                                    setRankRejectReason('');
+                                  }
+                                }
+                              );
+                            }}>
+                            <Text style={styles.rejectText}>CONFIRM REJECT</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.secondaryBtn}
+                            onPress={() => {
+                              setRejectingRankTrialId(null);
+                              setRankRejectReason('');
+                            }}>
+                            <Text style={styles.secondaryBtnText}>CANCEL</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => {
+                            void resolveRankTrial(trial.id, 'approved');
+                          }}>
+                          <Text style={styles.primaryBtnText}>APPROVE RANK</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => {
+                            setRejectingRankTrialId(trial.id);
+                            setRankRejectReason('');
+                          }}>
+                          <Text style={styles.rejectText}>REJECT</Text>
+                        </Pressable>
+                      </View>
+                    )}
                   </View>
                 ))
               )}
@@ -352,6 +531,165 @@ export default function AdminScreen() {
                     </View>
                   ))
               )}
+            </View>
+          )}
+
+          {!loading && panel === 'ranks' && (
+            <View style={styles.list}>
+              {rankActionError ? (
+                <Text style={styles.errorMsg}>[ RANK ] {rankActionError}</Text>
+              ) : null}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Hunter rank status</Text>
+                {rankProgress ? (
+                  <>
+                    <Text style={styles.cardMeta}>
+                      Current rank {rankProgress.currentRank} · LV. {rankProgress.level}
+                    </Text>
+                    <Text style={styles.cardDesc}>
+                      Next: {rankProgress.nextRank ?? 'MAX'} · Trial:{' '}
+                      {rankProgress.trialUiStatus.toUpperCase()}
+                      {rankProgress.nextRequirement
+                        ? ` · needs LV. ${rankProgress.nextRequirement.minLevel}`
+                        : ''}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={styles.hint}>Rank progress unavailable.</Text>
+                )}
+              </View>
+
+              <Text style={styles.note}>
+                Configure benchmarks carefully. Keep targets bodyweight and age-appropriate. Rank
+                never auto-advances from level-ups.
+              </Text>
+
+              {rankRequirements.map((req) => (
+                <View key={req.toRank} style={styles.card}>
+                  {editingRank === req.toRank ? (
+                    <>
+                      <Text style={styles.cardTitle}>Edit Rank → {req.toRank}</Text>
+                      <TextInput
+                        value={rankMinLevel}
+                        onChangeText={setRankMinLevel}
+                        keyboardType="number-pad"
+                        placeholder="Min level"
+                        placeholderTextColor={SystemColors.textMuted}
+                        style={styles.fieldInput}
+                      />
+                      <View style={styles.weekdayGrid}>
+                        {TRIAL_TYPES.map((type) => (
+                          <Pressable
+                            key={type}
+                            onPress={() => setRankTrialType(type)}
+                            style={[
+                              styles.weekdayChip,
+                              rankTrialType === type && styles.weekdayChipActive,
+                            ]}>
+                            <Text
+                              style={[
+                                styles.weekdayChipText,
+                                rankTrialType === type && styles.weekdayChipTextActive,
+                              ]}>
+                              {type.toUpperCase()}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                      {(rankTrialType === 'reps' || rankTrialType === 'duration') && (
+                        <>
+                          <TextInput
+                            value={rankBenchmark}
+                            onChangeText={setRankBenchmark}
+                            keyboardType="number-pad"
+                            placeholder={rankTrialType === 'reps' ? 'Reps' : 'Seconds'}
+                            placeholderTextColor={SystemColors.textMuted}
+                            style={styles.fieldInput}
+                          />
+                          <TextInput
+                            value={rankUnit}
+                            onChangeText={setRankUnit}
+                            placeholder={rankTrialType === 'reps' ? 'Unit (push-ups)' : 'seconds'}
+                            placeholderTextColor={SystemColors.textMuted}
+                            style={styles.fieldInput}
+                          />
+                        </>
+                      )}
+                      {rankTrialType === 'quest' && (
+                        <TextInput
+                          value={rankQuestTemplateId}
+                          onChangeText={setRankQuestTemplateId}
+                          keyboardType="number-pad"
+                          placeholder="Quest template id"
+                          placeholderTextColor={SystemColors.textMuted}
+                          style={styles.fieldInput}
+                        />
+                      )}
+                      <TextInput
+                        value={rankInstructions}
+                        onChangeText={setRankInstructions}
+                        multiline
+                        maxLength={500}
+                        placeholder="Trial instructions"
+                        placeholderTextColor={SystemColors.textMuted}
+                        style={[styles.fieldInput, { minHeight: 80 }]}
+                      />
+                      <Text style={styles.hint}>
+                        Soft caps: reps 1–50, duration 5–180s. Saving invalid values is refused.
+                        Editing invalidates pending trials for this rank.
+                      </Text>
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => {
+                            void saveRankRequirement(req.toRank, {
+                              minLevel: Number(rankMinLevel),
+                              trialType: rankTrialType,
+                              benchmarkValue:
+                                rankBenchmark.trim() === '' ? null : Number(rankBenchmark),
+                              benchmarkUnit: rankUnit,
+                              instructions: rankInstructions,
+                              questTemplateId:
+                                rankQuestTemplateId.trim() === ''
+                                  ? null
+                                  : Number(rankQuestTemplateId),
+                              active: req.active,
+                            }).then((result) => {
+                              if (result.ok) {
+                                setEditingRank(null);
+                              }
+                            });
+                          }}>
+                          <Text style={styles.primaryBtnText}>SAVE</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => setEditingRank(null)}>
+                          <Text style={styles.rejectText}>CANCEL</Text>
+                        </Pressable>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>→ Rank {req.toRank}</Text>
+                        <Text style={styles.gold}>LV {req.minLevel}+</Text>
+                      </View>
+                      <Text style={styles.cardMeta}>
+                        {req.trialType.toUpperCase()}
+                        {req.benchmarkValue != null
+                          ? ` · ${req.benchmarkValue} ${req.benchmarkUnit}`.trim()
+                          : ''}
+                        {req.active ? '' : ' · INACTIVE'}
+                      </Text>
+                      <Text style={styles.cardDesc}>{req.instructions}</Text>
+                      <Pressable style={styles.secondaryBtn} onPress={() => startRankEdit(req)}>
+                        <Text style={styles.secondaryBtnText}>EDIT TRIAL</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              ))}
             </View>
           )}
 
@@ -645,6 +983,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   rowGap: { flexDirection: 'row', gap: 8 },
+  rejectConfirm: {
+    gap: 8,
+    paddingTop: 4,
+  },
   approveBtn: {
     flex: 1,
     backgroundColor: SystemColors.glow,

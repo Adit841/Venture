@@ -71,12 +71,21 @@ export type ApproveQuestSuccess = {
 
 export type ApproveQuestResult = ApproveQuestSuccess | QuestEngineError;
 
+export type RejectQuestInput = {
+  /** Optional parent note shown to the hunter after rejection. */
+  reason?: string;
+};
+
 export type RejectQuestSuccess = {
   ok: true;
   kind: 'rejected';
   questId: number;
-  /** Previous proof is preserved when present. */
-  proofUri: string | null;
+  /**
+   * Cleared on reject so retries cannot reuse stale proof.
+   * Always null after a successful rejection.
+   */
+  proofUri: null;
+  rejectionReason: string | null;
 };
 
 export type RejectQuestResult = RejectQuestSuccess | QuestEngineError;
@@ -85,8 +94,11 @@ export type PendingQuestApproval = {
   id: number;
   title: string;
   date: string;
+  /** Quest calendar date (YYYY-MM-DD). */
   proofUri: string | null;
   proofType: ProofType;
+  /** ISO timestamp when the hunter submitted proof; null if unknown. */
+  submittedAt: string | null;
   xp: number;
   gold: number;
   category: string;

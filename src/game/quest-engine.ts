@@ -13,6 +13,7 @@ import type {
   CompleteQuestResult,
   QuestEngineError,
   QuestRewardsAwarded,
+  RejectQuestInput,
   RejectQuestResult,
   StatRewardMap,
 } from '@/game/types';
@@ -23,6 +24,8 @@ type QuestWorkRow = {
   date: string;
   status: QuestStatus;
   proof_uri: string | null;
+  submitted_at: string | null;
+  rejection_reason: string | null;
   title: string;
   xp: number;
   gold: number;
@@ -89,6 +92,8 @@ async function loadQuest(
        qi.date,
        qi.status,
        qi.proof_uri,
+       qi.submitted_at,
+       qi.rejection_reason,
        qt.title,
        qt.xp,
        qt.gold,
@@ -254,11 +259,16 @@ export async function completeQuest(
           return;
         }
 
+        const submittedAt = new Date().toISOString();
         const claim: SQLiteRunResult = await txn.runAsync(
           `UPDATE quest_instance
-           SET status = 'awaiting_approval', proof_uri = ?
+           SET status = 'awaiting_approval',
+               proof_uri = ?,
+               submitted_at = ?,
+               rejection_reason = NULL
            WHERE id = ? AND status = 'pending'`,
           proof,
+          submittedAt,
           questId
         );
 
@@ -401,11 +411,13 @@ export async function approveQuest(
 
 /**
  * Parent rejection: return quest to pending so the Hunter can try again.
- * Preserves proof_uri. Awards nothing.
+ * Clears proof_uri / submitted_at so retries cannot reuse stale proof.
+ * Optional rejection_reason is stored for the hunter. Awards nothing.
  */
 export async function rejectQuest(
   db: SQLiteDatabase,
-  questId: number
+  questId: number,
+  input: RejectQuestInput = {}
 ): Promise<RejectQuestResult> {
   let outcome: RejectQuestResult = err('quest_not_found', 'Quest not found');
 
@@ -425,10 +437,16 @@ export async function rejectQuest(
       return;
     }
 
+    const reason = input.reason?.trim() ? input.reason.trim() : null;
+
     const claim: SQLiteRunResult = await txn.runAsync(
       `UPDATE quest_instance
-       SET status = 'pending'
+       SET status = 'pending',
+           proof_uri = NULL,
+           submitted_at = NULL,
+           rejection_reason = ?
        WHERE id = ? AND status = 'awaiting_approval'`,
+      reason,
       questId
     );
 
@@ -447,7 +465,8 @@ export async function rejectQuest(
       ok: true,
       kind: 'rejected',
       questId,
-      proofUri: quest.proof_uri,
+      proofUri: null,
+      rejectionReason: reason,
     };
   });
 

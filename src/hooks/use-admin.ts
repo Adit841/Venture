@@ -17,7 +17,21 @@ import {
   verifyAdminPin,
 } from '@/db/queries';
 import type { ApplyShieldResult } from '@/game/daily-rollover-engine';
+import { deleteOwnedProofMedia } from '@/game/proof-media';
 import { approveQuest, rejectQuest } from '@/game/quest-engine';
+import {
+  approveRankTrial,
+  getPendingRankTrials,
+  getRankProgressSnapshot,
+  listRankRequirements,
+  rejectRankTrial,
+  updateRankRequirement,
+  type ApproveRankTrialResult,
+  type RankProgressSnapshot,
+  type RejectRankTrialResult,
+  type UpdateRankRequirementInput,
+  type UpdateRankRequirementResult,
+} from '@/game/rank-engine';
 import {
   createReward,
   resolveRewardRequest,
@@ -27,11 +41,19 @@ import {
 import type {
   ApproveQuestResult,
   CreateRewardResult,
+  RejectQuestInput,
   RejectQuestResult,
   ResolveRewardResult,
   UpdateRewardResult,
 } from '@/game/types';
-import type { QuestTemplate, Reward, RewardRequest } from '@/types/hunter';
+import type {
+  QuestTemplate,
+  Rank,
+  RankRequirement,
+  RankTrial,
+  Reward,
+  RewardRequest,
+} from '@/types/hunter';
 
 type Overview = {
   pendingApprovals: number;
@@ -51,14 +73,19 @@ export function useAdmin() {
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [requests, setRequests] = useState<RewardRequest[]>([]);
   const [questApprovals, setQuestApprovals] = useState<PendingQuestApproval[]>([]);
+  const [rankRequirements, setRankRequirements] = useState<RankRequirement[]>([]);
+  const [rankTrials, setRankTrials] = useState<RankTrial[]>([]);
+  const [rankProgress, setRankProgress] = useState<RankProgressSnapshot | null>(null);
   const [restDay, setRestDay] = useState(7);
   const [shields, setShields] = useState(0);
   const [failedDates, setFailedDates] = useState<string[]>([]);
   const [hunterGold, setHunterGold] = useState(0);
   const [loading, setLoading] = useState(false);
   const [rewardActionError, setRewardActionError] = useState<string | null>(null);
+  const [rankActionError, setRankActionError] = useState<string | null>(null);
   const questApprovalInflight = useRef(new Set<number>());
   const rewardResolveInflight = useRef(new Set<number>());
+  const rankTrialInflight = useRef(new Set<number>());
   const shieldInflight = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
@@ -71,6 +98,9 @@ export function useAdmin() {
         nextRewards,
         nextRequests,
         nextQuestApprovals,
+        nextRankRequirements,
+        nextRankTrials,
+        nextRankProgress,
         nextRestDay,
         nextShields,
         nextFailedDates,
@@ -81,6 +111,9 @@ export function useAdmin() {
         getAllRewards(db),
         getRewardRequests(db),
         getPendingQuestApprovals(db),
+        listRankRequirements(db),
+        getPendingRankTrials(db),
+        getRankProgressSnapshot(db),
         getAdminRestDay(db),
         getHunterShields(db),
         getFailedUnshieldedDates(db),
@@ -91,6 +124,9 @@ export function useAdmin() {
       setRewards(nextRewards);
       setRequests(nextRequests);
       setQuestApprovals(nextQuestApprovals);
+      setRankRequirements(nextRankRequirements);
+      setRankTrials(nextRankTrials);
+      setRankProgress('ok' in nextRankProgress ? null : nextRankProgress);
       setRestDay(nextRestDay);
       setShields(nextShields);
       setFailedDates(nextFailedDates);
@@ -121,6 +157,7 @@ export function useAdmin() {
     setUnlocked(false);
     setPinError(null);
     setRewardActionError(null);
+    setRankActionError(null);
   }, []);
 
   const toggleReward = useCallback(
@@ -193,7 +230,6 @@ export function useAdmin() {
           await refresh();
         } else {
           setRewardActionError(result.message);
-          // Insufficient gold leaves request pending — still refresh Gold display.
           if (result.code === 'insufficient_gold') {
             await refresh();
           }
@@ -214,7 +250,8 @@ export function useAdmin() {
   const resolveQuestApproval = useCallback(
     async (
       questId: number,
-      status: 'approved' | 'rejected'
+      status: 'approved' | 'rejected',
+      options: RejectQuestInput = {}
     ): Promise<ApproveQuestResult | RejectQuestResult> => {
       if (questApprovalInflight.current.has(questId)) {
         return {
@@ -227,17 +264,78 @@ export function useAdmin() {
       questApprovalInflight.current.add(questId);
       try {
         const db = await getDatabase();
+        const pending = questApprovals.find((item) => item.id === questId);
+        const previousProofUri = pending?.proofUri ?? null;
+        const previousProofType = pending?.proofType ?? null;
+
         const result =
           status === 'approved'
             ? await approveQuest(db, questId)
-            : await rejectQuest(db, questId);
+            : await rejectQuest(db, questId, options);
+
         if (result.ok) {
+          if (status === 'rejected') {
+            await deleteOwnedProofMedia(previousProofUri, previousProofType);
+          }
           await refresh();
         }
         return result;
       } finally {
         questApprovalInflight.current.delete(questId);
       }
+    },
+    [questApprovals, refresh]
+  );
+
+  const resolveRankTrial = useCallback(
+    async (
+      trialId: number,
+      status: 'approved' | 'rejected',
+      reason?: string
+    ): Promise<ApproveRankTrialResult | RejectRankTrialResult> => {
+      if (rankTrialInflight.current.has(trialId)) {
+        return {
+          ok: false,
+          code: status === 'approved' ? 'approval_not_allowed' : 'rejection_not_allowed',
+          message: 'Rank trial resolution already in progress',
+        };
+      }
+
+      rankTrialInflight.current.add(trialId);
+      try {
+        const db = await getDatabase();
+        const result =
+          status === 'approved'
+            ? await approveRankTrial(db, trialId)
+            : await rejectRankTrial(db, trialId, reason);
+        if (result.ok) {
+          setRankActionError(null);
+          await refresh();
+        } else {
+          setRankActionError(result.message);
+        }
+        return result;
+      } finally {
+        rankTrialInflight.current.delete(trialId);
+      }
+    },
+    [refresh]
+  );
+
+  const saveRankRequirement = useCallback(
+    async (
+      toRank: Rank,
+      input: UpdateRankRequirementInput
+    ): Promise<UpdateRankRequirementResult> => {
+      const db = await getDatabase();
+      const result = await updateRankRequirement(db, toRank, input);
+      if (result.ok) {
+        setRankActionError(null);
+        await refresh();
+      } else {
+        setRankActionError(result.message);
+      }
+      return result;
     },
     [refresh]
   );
@@ -289,12 +387,16 @@ export function useAdmin() {
     rewards,
     requests,
     questApprovals,
+    rankRequirements,
+    rankTrials,
+    rankProgress,
     restDay,
     shields,
     failedDates,
     hunterGold,
     loading,
     rewardActionError,
+    rankActionError,
     unlock,
     lock,
     refresh,
@@ -303,6 +405,8 @@ export function useAdmin() {
     editReward,
     resolveRequest,
     resolveQuestApproval,
+    resolveRankTrial,
+    saveRankRequirement,
     saveRestDay,
     applyShield,
   };

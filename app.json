@@ -42,7 +42,16 @@
           "imageWidth": 76
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Venture needs photo access so you can submit quest proof.",
+          "cameraPermission": "Venture needs the camera so you can capture quest proof.",
+          "microphonePermission": "Venture needs the microphone when recording video proof."
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,

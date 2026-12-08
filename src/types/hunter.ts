@@ -1,5 +1,51 @@
 export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
 
+export type RankTrialType = 'reps' | 'duration' | 'quest' | 'custom';
+
+export type RankTrialStatus = 'awaiting_approval' | 'approved' | 'rejected';
+
+/** Hunter-facing trial status for the next rank step. */
+export type RankTrialUiStatus =
+  | 'locked'
+  | 'eligible'
+  | 'submitted'
+  | 'rejected'
+  | 'max';
+
+export type RankRequirement = {
+  toRank: Rank;
+  minLevel: number;
+  trialType: RankTrialType;
+  benchmarkValue: number | null;
+  benchmarkUnit: string;
+  instructions: string;
+  questTemplateId: number | null;
+  sortOrder: number;
+  active: boolean;
+};
+
+export type RankTrial = {
+  id: number;
+  fromRank: Rank;
+  toRank: Rank;
+  status: RankTrialStatus;
+  note: string | null;
+  resultValue: number | null;
+  submittedAt: string;
+  resolvedAt: string | null;
+  rejectionReason: string | null;
+  /**
+   * Snapshotted requirement fields at submission time.
+   * Parent review and approval semantics use these — not the live catalogue.
+   */
+  requirementTrialType: RankTrialType | null;
+  requirementMinLevel: number | null;
+  requirementBenchmarkValue: number | null;
+  requirementBenchmarkUnit: string | null;
+  requirementInstructions: string | null;
+  requirementQuestTemplateId: number | null;
+};
+
 export type QuestCategory = 'physical' | 'intelligence' | 'discipline';
 
 export type QuestStatus = 'pending' | 'completed' | 'awaiting_approval' | 'approved' | 'missed';
@@ -52,6 +98,8 @@ export type QuestInstance = {
   status: QuestStatus;
   proofUri: string | null;
   completedAt: string | null;
+  submittedAt: string | null;
+  rejectionReason: string | null;
 };
 
 /** Joined daily quest row for UI. */
@@ -69,6 +117,8 @@ export type DailyQuest = {
   unit: string;
   timerSeconds: number | null;
   proofType: ProofType;
+  /** Cleared after a successful resubmission; may be set after parent rejection. */
+  rejectionReason: string | null;
 };
 
 export type Settings = {
@@ -95,6 +145,17 @@ export type StatusSnapshot = {
   todayCompleted: number;
   todayTotal: number;
   xpToNextLevel: number;
+  rankProgress: {
+    nextRank: Rank | null;
+    nextMinLevel: number | null;
+    trialUiStatus: RankTrialUiStatus;
+    instructions: string | null;
+    trialType: RankTrialType | null;
+    benchmarkValue: number | null;
+    benchmarkUnit: string | null;
+    rejectionReason: string | null;
+    activeTrialId: number | null;
+  };
 };
 
 export type QuestLogEntry = DailyQuest & {
@@ -158,4 +219,10 @@ export type ProgressSnapshot = {
   statHistory: StatPoint[];
 };
 
-export type AdminPanel = 'overview' | 'quests' | 'rewards' | 'approvals' | 'settings';
+export type AdminPanel =
+  | 'overview'
+  | 'quests'
+  | 'rewards'
+  | 'approvals'
+  | 'ranks'
+  | 'settings';

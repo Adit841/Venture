@@ -2,12 +2,13 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { ScreenReveal } from '@/components/motion/screen-reveal';
+import { RankProgressCard } from '@/components/status/rank-progress-card';
 import { StatusWindow } from '@/components/status/status-window';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useStatusSnapshot } from '@/hooks/use-status-snapshot';
 
 export default function StatusScreen() {
-  const { snapshot, loading, error } = useStatusSnapshot();
+  const { snapshot, loading, error, submitTrial } = useStatusSnapshot();
 
   return (
     <ScreenScaffold>
@@ -33,8 +34,14 @@ export default function StatusScreen() {
         )}
 
         {!loading && !error && snapshot && (
-          <View data-reveal="">
+          <View data-reveal="" style={styles.stack}>
             <StatusWindow snapshot={snapshot} />
+            <RankProgressCard
+              rankProgress={snapshot.rankProgress}
+              currentRank={snapshot.hunter.rank}
+              level={snapshot.hunter.level}
+              onSubmitTrial={submitTrial}
+            />
           </View>
         )}
       </ScreenReveal>
@@ -44,6 +51,9 @@ export default function StatusScreen() {
 
 const styles = StyleSheet.create({
   reveal: {
+    gap: Spacing.three,
+  },
+  stack: {
     gap: Spacing.three,
   },
   heading: {
