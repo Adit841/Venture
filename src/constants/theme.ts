@@ -76,5 +76,15 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
+/** Extra scroll padding so content clears the tab bar. */
+export const BottomTabInset =
+  Platform.select({ ios: 50, android: 80, web: 84 }) ?? 0;
+
 export const MaxContentWidth = 800;
+
+/** Shared screen content container for consistent mobile/desktop layout. */
+export const screenContentBase = {
+  width: '100%' as const,
+  maxWidth: MaxContentWidth,
+  alignSelf: 'center' as const,
+};

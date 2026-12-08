@@ -8,18 +8,19 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomTabInset, Fonts, MaxContentWidth, Spacing, SystemColors } from '@/constants/theme';
+import { ScreenScaffold } from '@/components/layout/screen-scaffold';
+import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useAdmin } from '@/hooks/use-admin';
+import { useResponsive } from '@/hooks/use-responsive';
 import type { AdminPanel } from '@/types/hunter';
 
-const PANELS: { key: AdminPanel; label: string }[] = [
-  { key: 'overview', label: 'OVERVIEW' },
-  { key: 'quests', label: 'QUESTS' },
-  { key: 'rewards', label: 'REWARDS' },
-  { key: 'approvals', label: 'APPROVALS' },
-  { key: 'settings', label: 'SETTINGS' },
+const PANELS: { key: AdminPanel; label: string; short: string }[] = [
+  { key: 'overview', label: 'OVERVIEW', short: 'HOME' },
+  { key: 'quests', label: 'QUESTS', short: 'QUESTS' },
+  { key: 'rewards', label: 'REWARDS', short: 'REWARDS' },
+  { key: 'approvals', label: 'APPROVALS', short: 'APPROVE' },
+  { key: 'settings', label: 'SETTINGS', short: 'SETTINGS' },
 ];
 
 export default function AdminScreen() {
@@ -36,163 +37,160 @@ export default function AdminScreen() {
     toggleReward,
     resolveRequest,
   } = useAdmin();
+  const { isPhone } = useResponsive();
   const [pin, setPin] = useState('');
   const [panel, setPanel] = useState<AdminPanel>('overview');
 
   return (
-    <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <Text style={styles.heading}>[ ADMIN MODE ]</Text>
-          <Text style={styles.subheading}>PIN-protected System control panel.</Text>
+    <ScreenScaffold>
+      <Text style={styles.heading}>[ ADMIN MODE ]</Text>
+      <Text style={styles.subheading}>PIN-protected System control panel.</Text>
 
-          {!unlocked && (
-            <View style={styles.pinCard}>
-              <Text style={styles.pinLabel}>ENTER ADMIN PIN</Text>
-              <TextInput
-                value={pin}
-                onChangeText={setPin}
-                secureTextEntry
-                keyboardType="number-pad"
-                maxLength={6}
-                placeholder="••••"
-                placeholderTextColor={SystemColors.textMuted}
-                style={styles.pinInput}
-              />
-              {pinError && <Text style={styles.errorMsg}>{pinError}</Text>}
+      {!unlocked && (
+        <View style={styles.pinCard}>
+          <Text style={styles.pinLabel}>ENTER ADMIN PIN</Text>
+          <TextInput
+            value={pin}
+            onChangeText={setPin}
+            secureTextEntry
+            keyboardType="number-pad"
+            maxLength={6}
+            placeholder="••••"
+            placeholderTextColor={SystemColors.textMuted}
+            style={styles.pinInput}
+          />
+          {pinError && <Text style={styles.errorMsg}>{pinError}</Text>}
+          <Pressable
+            style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+            onPress={() => unlock(pin)}>
+            <Text style={styles.primaryBtnText}>UNLOCK SYSTEM</Text>
+          </Pressable>
+          <Text style={styles.hint}>Demo PIN for UI shell: 1234</Text>
+        </View>
+      )}
+
+      {unlocked && (
+        <>
+          <View style={styles.toolbar}>
+            <Text style={styles.unlocked}>ACCESS GRANTED</Text>
+            <Pressable onPress={lock} hitSlop={8}>
+              <Text style={styles.lockBtn}>LOCK</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.panelTabs}>
+            {PANELS.map((item) => (
               <Pressable
-                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
-                onPress={() => unlock(pin)}>
-                <Text style={styles.primaryBtnText}>UNLOCK SYSTEM</Text>
+                key={item.key}
+                onPress={() => setPanel(item.key)}
+                style={[styles.panelTab, panel === item.key && styles.panelTabActive]}>
+                <Text
+                  style={[styles.panelTabText, panel === item.key && styles.panelTabTextActive]}>
+                  {isPhone ? item.short : item.label}
+                </Text>
               </Pressable>
-              <Text style={styles.hint}>Demo PIN for UI shell: 1234</Text>
+            ))}
+          </ScrollView>
+
+          {loading && <ActivityIndicator color={SystemColors.glow} />}
+
+          {!loading && panel === 'overview' && overview && (
+            <View style={styles.grid}>
+              <OverviewCard label="PENDING APPROVALS" value={String(overview.pendingApprovals)} />
+              <OverviewCard label="ACTIVE REWARDS" value={String(overview.activeRewards)} />
+              <OverviewCard label="QUEST TEMPLATES" value={String(overview.questTemplates)} />
+              <OverviewCard
+                label="WEEK COMPLETION"
+                value={`${overview.weeklyCompletionRate}%`}
+              />
             </View>
           )}
 
-          {unlocked && (
-            <>
-              <View style={styles.toolbar}>
-                <Text style={styles.unlocked}>ACCESS GRANTED</Text>
-                <Pressable onPress={lock}>
-                  <Text style={styles.lockBtn}>LOCK</Text>
-                </Pressable>
-              </View>
+          {!loading && panel === 'quests' && (
+            <View style={styles.list}>
+              <Text style={styles.note}>
+                Quest create/edit/delete UI shell — templates listed below.
+              </Text>
+              {templates.map((template) => (
+                <View key={template.id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{template.title}</Text>
+                  <Text style={styles.cardMeta}>
+                    {template.category.toUpperCase()} · {template.targetValue} {template.unit} · +
+                    {template.xp} XP
+                  </Text>
+                  <Text style={styles.cardDesc}>{template.description}</Text>
+                </View>
+              ))}
+            </View>
+          )}
 
-              <View style={styles.panelTabs}>
-                {PANELS.map((item) => (
+          {!loading && panel === 'rewards' && (
+            <View style={styles.list}>
+              {rewards.map((reward) => (
+                <View key={reward.id} style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{reward.title}</Text>
+                    <Text style={styles.gold}>{reward.goldCost} G</Text>
+                  </View>
                   <Pressable
-                    key={item.key}
-                    onPress={() => setPanel(item.key)}
-                    style={[styles.panelTab, panel === item.key && styles.panelTabActive]}>
-                    <Text
-                      style={[
-                        styles.panelTabText,
-                        panel === item.key && styles.panelTabTextActive,
-                      ]}>
-                      {item.label}
+                    style={styles.secondaryBtn}
+                    onPress={() => toggleReward(reward.id, !reward.active)}>
+                    <Text style={styles.secondaryBtnText}>
+                      {reward.active ? 'DISABLE' : 'ENABLE'}
                     </Text>
                   </Pressable>
-                ))}
-              </View>
-
-              {loading && <ActivityIndicator color={SystemColors.glow} />}
-
-              {!loading && panel === 'overview' && overview && (
-                <View style={styles.grid}>
-                  <OverviewCard label="PENDING APPROVALS" value={String(overview.pendingApprovals)} />
-                  <OverviewCard label="ACTIVE REWARDS" value={String(overview.activeRewards)} />
-                  <OverviewCard label="QUEST TEMPLATES" value={String(overview.questTemplates)} />
-                  <OverviewCard
-                    label="WEEK COMPLETION"
-                    value={`${overview.weeklyCompletionRate}%`}
-                  />
                 </View>
-              )}
-
-              {!loading && panel === 'quests' && (
-                <View style={styles.list}>
-                  <Text style={styles.note}>
-                    Quest create/edit/delete UI shell — templates listed below.
-                  </Text>
-                  {templates.map((template) => (
-                    <View key={template.id} style={styles.card}>
-                      <Text style={styles.cardTitle}>{template.title}</Text>
-                      <Text style={styles.cardMeta}>
-                        {template.category.toUpperCase()} · {template.targetValue} {template.unit} ·
-                        +{template.xp} XP
-                      </Text>
-                      <Text style={styles.cardDesc}>{template.description}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {!loading && panel === 'rewards' && (
-                <View style={styles.list}>
-                  {rewards.map((reward) => (
-                    <View key={reward.id} style={styles.card}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.cardTitle}>{reward.title}</Text>
-                        <Text style={styles.gold}>{reward.goldCost} G</Text>
-                      </View>
-                      <Pressable
-                        style={styles.secondaryBtn}
-                        onPress={() => toggleReward(reward.id, !reward.active)}>
-                        <Text style={styles.secondaryBtnText}>
-                          {reward.active ? 'DISABLE' : 'ENABLE'}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {!loading && panel === 'approvals' && (
-                <View style={styles.list}>
-                  {requests.filter((item) => item.status === 'requested').length === 0 ? (
-                    <Text style={styles.hint}>[ No pending reward requests ]</Text>
-                  ) : (
-                    requests
-                      .filter((item) => item.status === 'requested')
-                      .map((item) => (
-                        <View key={item.id} style={styles.card}>
-                          <Text style={styles.cardTitle}>{item.rewardTitle}</Text>
-                          <Text style={styles.cardMeta}>
-                            {item.goldCost} G · {item.createdAt.slice(0, 10)}
-                          </Text>
-                          <View style={styles.rowGap}>
-                            <Pressable
-                              style={styles.approveBtn}
-                              onPress={() => resolveRequest(item.id, 'approved')}>
-                              <Text style={styles.primaryBtnText}>APPROVE</Text>
-                            </Pressable>
-                            <Pressable
-                              style={styles.rejectBtn}
-                              onPress={() => resolveRequest(item.id, 'rejected')}>
-                              <Text style={styles.rejectText}>REJECT</Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                      ))
-                  )}
-                </View>
-              )}
-
-              {!loading && panel === 'settings' && (
-                <View style={styles.card}>
-                  <Text style={styles.cardTitle}>System Settings</Text>
-                  <Text style={styles.cardDesc}>
-                    Rest day, notification time, daily caps, and PIN change will land in a later
-                    mechanics chunk. UI shell is ready.
-                  </Text>
-                  <Text style={styles.hint}>Current demo PIN: 1234</Text>
-                </View>
-              )}
-            </>
+              ))}
+            </View>
           )}
-        </ScrollView>
-      </SafeAreaView>
-    </View>
+
+          {!loading && panel === 'approvals' && (
+            <View style={styles.list}>
+              {requests.filter((item) => item.status === 'requested').length === 0 ? (
+                <Text style={styles.hint}>[ No pending reward requests ]</Text>
+              ) : (
+                requests
+                  .filter((item) => item.status === 'requested')
+                  .map((item) => (
+                    <View key={item.id} style={styles.card}>
+                      <Text style={styles.cardTitle}>{item.rewardTitle}</Text>
+                      <Text style={styles.cardMeta}>
+                        {item.goldCost} G · {item.createdAt.slice(0, 10)}
+                      </Text>
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => resolveRequest(item.id, 'approved')}>
+                          <Text style={styles.primaryBtnText}>APPROVE</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => resolveRequest(item.id, 'rejected')}>
+                          <Text style={styles.rejectText}>REJECT</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))
+              )}
+            </View>
+          )}
+
+          {!loading && panel === 'settings' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>System Settings</Text>
+              <Text style={styles.cardDesc}>
+                Rest day, notification time, daily caps, and PIN change will land in a later
+                mechanics chunk. UI shell is ready.
+              </Text>
+              <Text style={styles.hint}>Current demo PIN: 1234</Text>
+            </View>
+          )}
+        </>
+      )}
+    </ScreenScaffold>
   );
 }
 
@@ -206,17 +204,6 @@ function OverviewCard({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: SystemColors.background },
-  safe: { flex: 1 },
-  content: {
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.four,
-    maxWidth: MaxContentWidth,
-    width: '100%',
-    alignSelf: 'center',
-    gap: Spacing.three,
-  },
   heading: {
     color: SystemColors.glow,
     fontFamily: Fonts.mono,
@@ -224,7 +211,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 2,
   },
-  subheading: { color: SystemColors.textSecondary, fontSize: 16 },
+  subheading: { color: SystemColors.textSecondary, fontSize: 15, lineHeight: 22 },
   pinCard: {
     backgroundColor: SystemColors.panel,
     borderWidth: 1,
@@ -243,6 +230,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: SystemColors.border,
     borderRadius: 10,
+    minHeight: 52,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
     color: SystemColors.text,
@@ -255,8 +243,10 @@ const styles = StyleSheet.create({
   primaryBtn: {
     backgroundColor: SystemColors.glow,
     borderRadius: 10,
+    minHeight: 48,
     paddingVertical: 14,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryBtnText: {
     color: SystemColors.background,
@@ -280,10 +270,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  panelTabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  panelTabs: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 2,
+  },
   panelTab: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: 8,
     backgroundColor: SystemColors.panel,
     borderWidth: 1,
@@ -299,7 +293,9 @@ const styles = StyleSheet.create({
   panelTabTextActive: { color: SystemColors.glow },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   overviewCard: {
-    width: '48%',
+    width: '47%',
+    flexGrow: 1,
+    minWidth: 140,
     backgroundColor: SystemColors.panel,
     borderWidth: 1,
     borderColor: SystemColors.border,
@@ -320,7 +316,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   list: { gap: Spacing.two },
-  note: { color: SystemColors.textSecondary, fontSize: 13, marginBottom: 4 },
+  note: { color: SystemColors.textSecondary, fontSize: 13, marginBottom: 4, lineHeight: 18 },
   card: {
     backgroundColor: SystemColors.panel,
     borderWidth: 1,
@@ -332,15 +328,22 @@ const styles = StyleSheet.create({
   cardTitle: { color: SystemColors.text, fontSize: 16, fontWeight: '600' },
   cardMeta: { color: SystemColors.textMuted, fontFamily: Fonts.mono, fontSize: 11 },
   cardDesc: { color: SystemColors.textSecondary, fontSize: 13, lineHeight: 18 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
   gold: { color: SystemColors.gold, fontFamily: Fonts.mono, fontWeight: '700' },
   secondaryBtn: {
     alignSelf: 'flex-start',
     borderWidth: 1,
     borderColor: SystemColors.glow,
     borderRadius: 8,
+    minHeight: 40,
     paddingHorizontal: 12,
     paddingVertical: 8,
+    justifyContent: 'center',
   },
   secondaryBtnText: {
     color: SystemColors.glow,
@@ -353,16 +356,20 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: SystemColors.glow,
     borderRadius: 8,
+    minHeight: 44,
     paddingVertical: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   rejectBtn: {
     flex: 1,
     borderWidth: 1,
     borderColor: SystemColors.danger,
     borderRadius: 8,
+    minHeight: 44,
     paddingVertical: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   rejectText: {
     color: SystemColors.danger,

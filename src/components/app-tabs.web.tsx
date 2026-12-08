@@ -8,57 +8,60 @@ import {
 } from 'expo-router/ui';
 import { Pressable, View, StyleSheet, Text } from 'react-native';
 
-import { Fonts, MaxContentWidth, Spacing, SystemColors } from '@/constants/theme';
+import { Fonts, SystemColors } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
+
+const TABS = [
+  { name: 'status', href: '/', label: 'Status', short: 'Status' },
+  { name: 'quests', href: '/quests', label: 'Quests', short: 'Quests' },
+  { name: 'log', href: '/log', label: 'Log', short: 'Log' },
+  { name: 'stats', href: '/stats', label: 'Stats', short: 'Stats' },
+  { name: 'shop', href: '/shop', label: 'Shop', short: 'Shop' },
+  { name: 'admin', href: '/admin', label: 'Admin', short: 'Admin' },
+] as const;
 
 export default function AppTabs() {
   return (
     <Tabs>
-      <TabSlot style={{ height: '100%' }} />
+      <TabSlot style={styles.slot} />
       <TabList asChild>
         <CustomTabList>
-          <TabTrigger name="status" href="/" asChild>
-            <TabButton>Status</TabButton>
-          </TabTrigger>
-          <TabTrigger name="quests" href="/quests" asChild>
-            <TabButton>Quests</TabButton>
-          </TabTrigger>
-          <TabTrigger name="log" href="/log" asChild>
-            <TabButton>Log</TabButton>
-          </TabTrigger>
-          <TabTrigger name="stats" href="/stats" asChild>
-            <TabButton>Stats</TabButton>
-          </TabTrigger>
-          <TabTrigger name="shop" href="/shop" asChild>
-            <TabButton>Shop</TabButton>
-          </TabTrigger>
-          <TabTrigger name="admin" href="/admin" asChild>
-            <TabButton>Admin</TabButton>
-          </TabTrigger>
+          {TABS.map((tab) => (
+            <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
+              <TabButton short={tab.short}>{tab.label}</TabButton>
+            </TabTrigger>
+          ))}
         </CustomTabList>
       </TabList>
     </Tabs>
   );
 }
 
-export function TabButton({ children, isFocused, onPress, onLongPress }: TabTriggerSlotProps) {
+type TabButtonProps = TabTriggerSlotProps & {
+  short?: string;
+};
+
+export function TabButton({
+  children,
+  short,
+  isFocused,
+  onPress,
+  onLongPress,
+}: TabButtonProps) {
+  const { isPhone } = useResponsive();
+  const label = isPhone && short ? short : children;
+
   return (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => pressed && styles.pressed}>
-      <View
-        style={[
-          styles.tabButtonView,
-          {
-            backgroundColor: isFocused ? SystemColors.panelElevated : SystemColors.panel,
-          },
-        ]}>
+      style={({ pressed }) => [styles.tabPressable, pressed && styles.pressed]}>
+      <View style={[styles.tabButtonView, isFocused && styles.tabButtonActive]}>
+        <View style={[styles.dot, isFocused && styles.dotActive]} />
         <Text
-          style={[
-            styles.tabLabel,
-            { color: isFocused ? SystemColors.glow : SystemColors.textSecondary },
-          ]}>
-          {children}
+          numberOfLines={1}
+          style={[styles.tabLabel, isFocused && styles.tabLabelActive, isPhone && styles.tabLabelPhone]}>
+          {label}
         </Text>
       </View>
     </Pressable>
@@ -66,10 +69,12 @@ export function TabButton({ children, isFocused, onPress, onLongPress }: TabTrig
 }
 
 export function CustomTabList(props: TabListProps) {
+  const { isPhone } = useResponsive();
+
   return (
     <View {...props} style={styles.tabListContainer}>
-      <View style={styles.innerContainer}>
-        <Text style={styles.brandText}>HUNTER</Text>
+      <View style={[styles.innerContainer, isPhone && styles.innerContainerPhone]}>
+        {!isPhone && <Text style={styles.brandText}>HUNTER</Text>}
         <View style={styles.tabsWrap}>{props.children}</View>
       </View>
     </View>
@@ -77,26 +82,39 @@ export function CustomTabList(props: TabListProps) {
 }
 
 const styles = StyleSheet.create({
+  slot: {
+    height: '100%',
+  },
   tabListContainer: {
     position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
     width: '100%',
-    padding: Spacing.three,
+    paddingHorizontal: 10,
+    paddingBottom: 10,
+    paddingTop: 6,
     justifyContent: 'center',
     alignItems: 'center',
-    flexDirection: 'row',
+    backgroundColor: 'transparent',
   },
   innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.five,
+    width: '100%',
+    maxWidth: 800,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 18,
     flexDirection: 'row',
     alignItems: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
-    maxWidth: MaxContentWidth,
-    backgroundColor: SystemColors.panel,
+    gap: 8,
+    backgroundColor: 'rgba(11, 21, 36, 0.96)',
     borderWidth: 1,
     borderColor: SystemColors.border,
+  },
+  innerContainerPhone: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    borderRadius: 16,
   },
   brandText: {
     color: SystemColors.glow,
@@ -104,24 +122,53 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1,
+    paddingHorizontal: 6,
   },
   tabsWrap: {
     flex: 1,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: 4,
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    gap: 2,
   },
-  pressed: {
-    opacity: 0.7,
+  tabPressable: {
+    flex: 1,
+    minWidth: 0,
   },
   tabButtonView: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Spacing.three,
+    minHeight: 44,
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  tabButtonActive: {
+    backgroundColor: SystemColors.glowSoft,
+  },
+  dot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'transparent',
+  },
+  dotActive: {
+    backgroundColor: SystemColors.glow,
   },
   tabLabel: {
     fontSize: 12,
     fontWeight: '600',
+    color: SystemColors.textSecondary,
+    textAlign: 'center',
+  },
+  tabLabelPhone: {
+    fontSize: 10,
+  },
+  tabLabelActive: {
+    color: SystemColors.glow,
+  },
+  pressed: {
+    opacity: 0.75,
   },
 });

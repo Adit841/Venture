@@ -1,12 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import type { QuestLogTab } from '@/types/hunter';
 
-const TABS: { key: QuestLogTab; label: string }[] = [
-  { key: 'daily', label: 'DAILY' },
-  { key: 'boss', label: 'WEEKLY BOSS' },
-  { key: 'special', label: 'SPECIAL' },
+const TABS: { key: QuestLogTab; label: string; short: string }[] = [
+  { key: 'daily', label: 'DAILY', short: 'DAILY' },
+  { key: 'boss', label: 'WEEKLY BOSS', short: 'BOSS' },
+  { key: 'special', label: 'SPECIAL', short: 'SPECIAL' },
 ];
 
 type LogSegmentedTabsProps = {
@@ -15,6 +16,8 @@ type LogSegmentedTabsProps = {
 };
 
 export function LogSegmentedTabs({ active, onChange }: LogSegmentedTabsProps) {
+  const { isPhone } = useResponsive();
+
   return (
     <View style={styles.wrap}>
       {TABS.map((tab) => {
@@ -24,7 +27,11 @@ export function LogSegmentedTabs({ active, onChange }: LogSegmentedTabsProps) {
             key={tab.key}
             onPress={() => onChange(tab.key)}
             style={[styles.tab, selected && styles.tabActive]}>
-            <Text style={[styles.label, selected && styles.labelActive]}>{tab.label}</Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.label, selected && styles.labelActive, isPhone && styles.labelPhone]}>
+              {isPhone ? tab.short : tab.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -44,9 +51,13 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 40,
     paddingVertical: Spacing.two,
+    paddingHorizontal: 4,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   tabActive: {
     backgroundColor: SystemColors.glowSoft,
@@ -59,6 +70,11 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.8,
+    textAlign: 'center',
+  },
+  labelPhone: {
+    fontSize: 10,
+    letterSpacing: 0.4,
   },
   labelActive: {
     color: SystemColors.glow,

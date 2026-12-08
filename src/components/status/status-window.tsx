@@ -4,6 +4,7 @@ import { StatBar } from '@/components/status/stat-bar';
 import { XpBar } from '@/components/status/xp-bar';
 import { STAT_LABELS, type StatKey } from '@/constants/game';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import type { StatusSnapshot } from '@/types/hunter';
 
 const STAT_COLORS: Record<StatKey, string> = {
@@ -19,26 +20,31 @@ type StatusWindowProps = {
 };
 
 export function StatusWindow({ snapshot }: StatusWindowProps) {
+  const { isPhone } = useResponsive();
   const { hunter, stats, todayCompleted, todayTotal, xpToNextLevel } = snapshot;
   const questRatio = todayTotal > 0 ? todayCompleted / todayTotal : 0;
 
   return (
-    <View style={styles.frame}>
-      <Text style={styles.systemTag}>[ STATUS WINDOW ]</Text>
+    <View style={[styles.frame, isPhone && styles.framePhone]} data-reveal="">
+      <Text style={[styles.systemTag, isPhone && styles.systemTagPhone]}>[ STATUS WINDOW ]</Text>
 
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={styles.name}>{hunter.name}</Text>
-          <Text style={styles.title}>{hunter.title}</Text>
+          <Text style={[styles.name, isPhone && styles.namePhone]} numberOfLines={1}>
+            {hunter.name}
+          </Text>
+          <Text style={styles.title} numberOfLines={1}>
+            {hunter.title}
+          </Text>
         </View>
-        <View style={styles.rankBadge}>
+        <View style={[styles.rankBadge, isPhone && styles.rankBadgePhone]}>
           <Text style={styles.rankLabel}>RANK</Text>
-          <Text style={styles.rankValue}>{hunter.rank}</Text>
+          <Text style={[styles.rankValue, isPhone && styles.rankValuePhone]}>{hunter.rank}</Text>
         </View>
       </View>
 
       <View style={styles.levelRow}>
-        <Text style={styles.level}>LV. {hunter.level}</Text>
+        <Text style={[styles.level, isPhone && styles.levelPhone]}>LV. {hunter.level}</Text>
         <Text style={styles.gold}>GOLD {hunter.gold}</Text>
       </View>
 
@@ -50,7 +56,7 @@ export function StatusWindow({ snapshot }: StatusWindowProps) {
           {(Object.keys(STAT_LABELS) as StatKey[]).map((key) => (
             <StatBar
               key={key}
-              label={STAT_LABELS[key]}
+              label={isPhone && key === 'discipline' ? 'DISC' : STAT_LABELS[key]}
               value={stats[key]}
               color={STAT_COLORS[key]}
             />
@@ -59,18 +65,20 @@ export function StatusWindow({ snapshot }: StatusWindowProps) {
       </View>
 
       <View style={styles.footerRow}>
-        <View style={styles.metricCard}>
+        <View style={[styles.metricCard, isPhone && styles.metricCardPhone]}>
           <Text style={styles.metricLabel}>TODAY</Text>
-          <Text style={styles.metricValue}>
+          <Text style={[styles.metricValue, isPhone && styles.metricValuePhone]}>
             {todayCompleted}/{todayTotal}
           </Text>
           <View style={styles.miniTrack}>
             <View style={[styles.miniFill, { width: `${questRatio * 100}%` }]} />
           </View>
         </View>
-        <View style={styles.metricCard}>
+        <View style={[styles.metricCard, isPhone && styles.metricCardPhone]}>
           <Text style={styles.metricLabel}>STREAK</Text>
-          <Text style={styles.metricValue}>{hunter.streak}d</Text>
+          <Text style={[styles.metricValue, isPhone && styles.metricValuePhone]}>
+            {hunter.streak}d
+          </Text>
           <Text style={styles.metricHint}>best {hunter.longestStreak}d</Text>
         </View>
       </View>
@@ -80,17 +88,22 @@ export function StatusWindow({ snapshot }: StatusWindowProps) {
 
 const styles = StyleSheet.create({
   frame: {
-    backgroundColor: SystemColors.panel,
+    backgroundColor: 'rgba(11, 21, 36, 0.82)',
     borderColor: SystemColors.border,
     borderWidth: 1,
     borderRadius: 16,
     padding: Spacing.four,
     gap: Spacing.three,
     shadowColor: SystemColors.glow,
-    shadowOpacity: 0.25,
-    shadowRadius: 18,
+    shadowOpacity: 0.35,
+    shadowRadius: 22,
     shadowOffset: { width: 0, height: 0 },
     elevation: 8,
+  },
+  framePhone: {
+    padding: Spacing.three,
+    borderRadius: 14,
+    gap: Spacing.two,
   },
   systemTag: {
     color: SystemColors.glow,
@@ -100,20 +113,28 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     textAlign: 'center',
   },
+  systemTagPhone: {
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: Spacing.three,
+    gap: Spacing.two,
   },
   headerText: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   name: {
     color: SystemColors.text,
     fontSize: 28,
     fontWeight: '700',
+  },
+  namePhone: {
+    fontSize: 22,
   },
   title: {
     color: SystemColors.textSecondary,
@@ -129,6 +150,12 @@ const styles = StyleSheet.create({
     backgroundColor: SystemColors.glowSoft,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  rankBadgePhone: {
+    width: 58,
+    height: 58,
+    borderRadius: 10,
   },
   rankLabel: {
     color: SystemColors.textSecondary,
@@ -141,6 +168,9 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '800',
   },
+  rankValuePhone: {
+    fontSize: 22,
+  },
   levelRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -152,6 +182,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: 1,
+  },
+  levelPhone: {
+    fontSize: 16,
   },
   gold: {
     color: SystemColors.gold,
@@ -178,12 +211,16 @@ const styles = StyleSheet.create({
   },
   metricCard: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: SystemColors.panelElevated,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: SystemColors.border,
     padding: Spacing.three,
     gap: Spacing.one,
+  },
+  metricCardPhone: {
+    padding: Spacing.two,
   },
   metricLabel: {
     color: SystemColors.textMuted,
@@ -196,6 +233,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 22,
     fontWeight: '700',
+  },
+  metricValuePhone: {
+    fontSize: 18,
   },
   metricHint: {
     color: SystemColors.textSecondary,

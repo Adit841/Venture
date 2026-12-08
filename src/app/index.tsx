@@ -1,57 +1,49 @@
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { ScreenScaffold } from '@/components/layout/screen-scaffold';
+import { ScreenReveal } from '@/components/motion/screen-reveal';
 import { StatusWindow } from '@/components/status/status-window';
-import { BottomTabInset, Fonts, MaxContentWidth, Spacing, SystemColors } from '@/constants/theme';
+import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useStatusSnapshot } from '@/hooks/use-status-snapshot';
 
 export default function StatusScreen() {
   const { snapshot, loading, error } = useStatusSnapshot();
 
   return (
-    <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <ScrollView
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}>
-          <Text style={styles.heading}>SYSTEM</Text>
-          <Text style={styles.subheading}>Hunter Training Protocol</Text>
+    <ScreenScaffold>
+      <ScreenReveal style={styles.reveal}>
+        <Text style={styles.heading} data-reveal="">
+          SYSTEM
+        </Text>
+        <Text style={styles.subheading} data-reveal="">
+          Hunter Training Protocol
+        </Text>
 
-          {loading && (
-            <View style={styles.centerBox}>
-              <ActivityIndicator color={SystemColors.glow} />
-              <Text style={styles.systemMsg}>[ Initializing Status Window... ]</Text>
-            </View>
-          )}
+        {loading && (
+          <View style={styles.centerBox} data-reveal="">
+            <ActivityIndicator color={SystemColors.glow} />
+            <Text style={styles.systemMsg}>[ Initializing Status Window... ]</Text>
+          </View>
+        )}
 
-          {!loading && error && (
-            <View style={styles.centerBox}>
-              <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>
-            </View>
-          )}
+        {!loading && error && (
+          <View style={styles.centerBox} data-reveal="">
+            <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>
+          </View>
+        )}
 
-          {!loading && !error && snapshot && <StatusWindow snapshot={snapshot} />}
-        </ScrollView>
-      </SafeAreaView>
-    </View>
+        {!loading && !error && snapshot && (
+          <View data-reveal="">
+            <StatusWindow snapshot={snapshot} />
+          </View>
+        )}
+      </ScreenReveal>
+    </ScreenScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: SystemColors.background,
-  },
-  safe: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.four,
-    maxWidth: MaxContentWidth,
-    width: '100%',
-    alignSelf: 'center',
+  reveal: {
     gap: Spacing.three,
   },
   heading: {
@@ -63,11 +55,11 @@ const styles = StyleSheet.create({
   },
   subheading: {
     color: SystemColors.textSecondary,
-    fontSize: 16,
-    marginBottom: Spacing.one,
+    fontSize: 15,
+    lineHeight: 22,
   },
   centerBox: {
-    minHeight: 220,
+    minHeight: 200,
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
@@ -82,5 +74,8 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 12,
     textAlign: 'center',
+    lineHeight: 18,
+    paddingHorizontal: Spacing.two,
+    maxWidth: '100%',
   },
 });

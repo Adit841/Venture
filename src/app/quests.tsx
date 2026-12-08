@@ -1,86 +1,64 @@
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { QuestCard } from '@/components/quests/quest-card';
-import { BottomTabInset, Fonts, MaxContentWidth, Spacing, SystemColors } from '@/constants/theme';
+import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useTodayQuests } from '@/hooks/use-today-quests';
 
 export default function QuestsScreen() {
   const { quests, loading, error, completeQuest, completedCount, totalCount } = useTodayQuests();
 
   return (
-    <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <ScrollView
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}>
-          <Text style={styles.heading}>[ DAILY QUEST ]</Text>
-          <Text style={styles.subheading}>Today&apos;s objectives have arrived.</Text>
+    <ScreenScaffold>
+      <Text style={styles.heading}>[ DAILY QUEST ]</Text>
+      <Text style={styles.subheading}>Today&apos;s objectives have arrived.</Text>
 
-          <View style={styles.progressCard}>
-            <Text style={styles.progressLabel}>PROGRESS</Text>
-            <Text style={styles.progressValue}>
-              {completedCount}/{totalCount}
-            </Text>
-            <View style={styles.progressTrack}>
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`,
-                  },
-                ]}
-              />
-            </View>
-          </View>
+      <View style={styles.progressCard}>
+        <Text style={styles.progressLabel}>PROGRESS</Text>
+        <Text style={styles.progressValue}>
+          {completedCount}/{totalCount}
+        </Text>
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`,
+              },
+            ]}
+          />
+        </View>
+      </View>
 
-          {loading && (
-            <View style={styles.centerBox}>
-              <ActivityIndicator color={SystemColors.glow} />
-              <Text style={styles.systemMsg}>[ Loading quest board... ]</Text>
-            </View>
-          )}
+      {loading && (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color={SystemColors.glow} />
+          <Text style={styles.systemMsg}>[ Loading quest board... ]</Text>
+        </View>
+      )}
 
-          {!loading && error && (
-            <View style={styles.centerBox}>
-              <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>
-            </View>
-          )}
+      {!loading && error && (
+        <View style={styles.centerBox}>
+          <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>
+        </View>
+      )}
 
-          {!loading && !error && quests.length === 0 && (
-            <View style={styles.centerBox}>
-              <Text style={styles.systemMsg}>[ No daily quests scheduled ]</Text>
-            </View>
-          )}
+      {!loading && !error && quests.length === 0 && (
+        <View style={styles.centerBox}>
+          <Text style={styles.systemMsg}>[ No daily quests scheduled ]</Text>
+        </View>
+      )}
 
-          {!loading &&
-            !error &&
-            quests.map((quest) => (
-              <QuestCard key={quest.id} quest={quest} onComplete={completeQuest} />
-            ))}
-        </ScrollView>
-      </SafeAreaView>
-    </View>
+      {!loading &&
+        !error &&
+        quests.map((quest) => (
+          <QuestCard key={quest.id} quest={quest} onComplete={completeQuest} />
+        ))}
+    </ScreenScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: SystemColors.background,
-  },
-  safe: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.four,
-    maxWidth: MaxContentWidth,
-    width: '100%',
-    alignSelf: 'center',
-    gap: Spacing.three,
-  },
   heading: {
     color: SystemColors.glow,
     fontFamily: Fonts.mono,
@@ -90,8 +68,8 @@ const styles = StyleSheet.create({
   },
   subheading: {
     color: SystemColors.textSecondary,
-    fontSize: 16,
-    marginBottom: Spacing.one,
+    fontSize: 15,
+    lineHeight: 22,
   },
   progressCard: {
     backgroundColor: SystemColors.panel,
@@ -125,7 +103,7 @@ const styles = StyleSheet.create({
     backgroundColor: SystemColors.success,
   },
   centerBox: {
-    minHeight: 160,
+    minHeight: 140,
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,

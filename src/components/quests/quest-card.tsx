@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
+import { useResponsive } from '@/hooks/use-responsive';
 import type { DailyQuest, QuestCategory, QuestStatus } from '@/types/hunter';
 
 const CATEGORY_COLORS: Record<QuestCategory, string> = {
@@ -36,6 +37,7 @@ type QuestCardProps = {
 };
 
 export function QuestCard({ quest, onComplete }: QuestCardProps) {
+  const { isPhone } = useResponsive();
   const isDone = quest.status === 'completed' || quest.status === 'approved';
   const needsTimer = quest.timerSeconds != null && quest.timerSeconds > 0;
   const [remaining, setRemaining] = useState(quest.timerSeconds ?? 0);
@@ -65,7 +67,7 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
   const categoryColor = CATEGORY_COLORS[quest.category];
 
   return (
-    <View style={[styles.card, isDone && styles.cardDone]}>
+    <View style={[styles.card, isPhone && styles.cardPhone, isDone && styles.cardDone]}>
       <View style={styles.topRow}>
         <Text style={[styles.category, { color: categoryColor }]}>
           {CATEGORY_LABELS[quest.category]}
@@ -75,10 +77,10 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
         </Text>
       </View>
 
-      <Text style={styles.title}>{quest.title}</Text>
+      <Text style={[styles.title, isPhone && styles.titlePhone]}>{quest.title}</Text>
       <Text style={styles.description}>{quest.description}</Text>
 
-      <View style={styles.metaRow}>
+      <View style={[styles.metaRow, isPhone && styles.metaRowPhone]}>
         <Text style={styles.meta}>
           TARGET {quest.targetValue} {quest.unit.toUpperCase()}
         </Text>
@@ -135,6 +137,10 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     gap: Spacing.two,
   },
+  cardPhone: {
+    padding: Spacing.three,
+    borderRadius: 14,
+  },
   cardDone: {
     opacity: 0.72,
     borderColor: SystemColors.success,
@@ -164,6 +170,9 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
   },
+  titlePhone: {
+    fontSize: 18,
+  },
   description: {
     color: SystemColors.textSecondary,
     fontSize: 14,
@@ -175,6 +184,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     marginTop: Spacing.one,
+  },
+  metaRowPhone: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
   },
   meta: {
     color: SystemColors.textMuted,
