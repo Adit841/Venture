@@ -1,0 +1,212 @@
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { SimpleBarChart } from '@/components/stats/simple-bar-chart';
+import { STAT_KEYS, STAT_LABELS, type StatKey } from '@/constants/game';
+import { BottomTabInset, Fonts, MaxContentWidth, Spacing, SystemColors } from '@/constants/theme';
+import { useProgress } from '@/hooks/use-progress';
+
+const STAT_COLORS: Record<StatKey, string> = {
+  str: SystemColors.str,
+  agi: SystemColors.agi,
+  vit: SystemColors.vit,
+  int: SystemColors.int,
+  discipline: SystemColors.discipline,
+};
+
+export default function StatsScreen() {
+  const { snapshot, loading, error } = useProgress();
+  const [metric, setMetric] = useState<StatKey>('str');
+
+  return (
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <Text style={styles.heading}>[ STATS & PROGRESS ]</Text>
+          <Text style={styles.subheading}>Growth curves, records, and weekly rate.</Text>
+
+          {loading && (
+            <View style={styles.centerBox}>
+              <ActivityIndicator color={SystemColors.glow} />
+              <Text style={styles.systemMsg}>[ Analyzing hunter data... ]</Text>
+            </View>
+          )}
+
+          {!loading && error && <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>}
+
+          {!loading && !error && snapshot && (
+            <>
+              <View style={styles.metricsRow}>
+                <View style={styles.metricCard}>
+                  <Text style={styles.metricLabel}>TOTAL XP</Text>
+                  <Text style={styles.metricValue}>{snapshot.totalXpEarned}</Text>
+                </View>
+                <View style={styles.metricCard}>
+                  <Text style={styles.metricLabel}>WEEK RATE</Text>
+                  <Text style={styles.metricValue}>{snapshot.weeklyCompletionRate}%</Text>
+                </View>
+                <View style={styles.metricCard}>
+                  <Text style={styles.metricLabel}>STREAK</Text>
+                  <Text style={styles.metricValue}>{snapshot.hunter.streak}d</Text>
+                </View>
+              </View>
+
+              <View style={styles.panel}>
+                <Text style={styles.panelTitle}>STAT GROWTH</Text>
+                <View style={styles.metricTabs}>
+                  {STAT_KEYS.map((key) => (
+                    <Pressable
+                      key={key}
+                      onPress={() => setMetric(key)}
+                      style={[styles.metricTab, metric === key && styles.metricTabActive]}>
+                      <Text
+                        style={[
+                          styles.metricTabText,
+                          metric === key && { color: STAT_COLORS[key] },
+                        ]}>
+                        {STAT_LABELS[key]}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <SimpleBarChart
+                  data={snapshot.statHistory}
+                  metric={metric}
+                  color={STAT_COLORS[metric]}
+                />
+              </View>
+
+              <View style={styles.panel}>
+                <Text style={styles.panelTitle}>PERSONAL BESTS</Text>
+                {snapshot.personalBests.length === 0 ? (
+                  <Text style={styles.systemMsg}>[ No records yet ]</Text>
+                ) : (
+                  snapshot.personalBests.map((pb) => (
+                    <View key={pb.exercise} style={styles.pbRow}>
+                      <View>
+                        <Text style={styles.pbTitle}>{pb.exercise}</Text>
+                        <Text style={styles.pbDate}>{pb.date}</Text>
+                      </View>
+                      <Text style={styles.pbValue}>
+                        {pb.value} {pb.unit}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              <View style={styles.panel}>
+                <Text style={styles.panelTitle}>CURRENT STATS</Text>
+                {STAT_KEYS.map((key) => (
+                  <View key={key} style={styles.statRow}>
+                    <Text style={[styles.statLabel, { color: STAT_COLORS[key] }]}>
+                      {STAT_LABELS[key]}
+                    </Text>
+                    <Text style={styles.statValue}>{snapshot.stats[key]}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: SystemColors.background },
+  safe: { flex: 1 },
+  content: {
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.three,
+    paddingBottom: BottomTabInset + Spacing.four,
+    maxWidth: MaxContentWidth,
+    width: '100%',
+    alignSelf: 'center',
+    gap: Spacing.three,
+  },
+  heading: {
+    color: SystemColors.glow,
+    fontFamily: Fonts.mono,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 2,
+  },
+  subheading: { color: SystemColors.textSecondary, fontSize: 16 },
+  centerBox: { minHeight: 160, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  systemMsg: { color: SystemColors.textSecondary, fontFamily: Fonts.mono, fontSize: 12 },
+  errorMsg: { color: SystemColors.danger, fontFamily: Fonts.mono, fontSize: 12 },
+  metricsRow: { flexDirection: 'row', gap: Spacing.two },
+  metricCard: {
+    flex: 1,
+    backgroundColor: SystemColors.panel,
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+    borderRadius: 12,
+    padding: Spacing.three,
+    gap: 4,
+  },
+  metricLabel: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    letterSpacing: 1,
+  },
+  metricValue: {
+    color: SystemColors.text,
+    fontFamily: Fonts.mono,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  panel: {
+    backgroundColor: SystemColors.panel,
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+    borderRadius: 16,
+    padding: Spacing.four,
+    gap: Spacing.three,
+  },
+  panelTitle: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    letterSpacing: 2,
+  },
+  metricTabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  metricTab: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: SystemColors.panelElevated,
+  },
+  metricTabActive: {
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+  },
+  metricTabText: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  pbRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: SystemColors.border,
+  },
+  pbTitle: { color: SystemColors.text, fontSize: 15, fontWeight: '600' },
+  pbDate: { color: SystemColors.textMuted, fontFamily: Fonts.mono, fontSize: 11, marginTop: 2 },
+  pbValue: { color: SystemColors.gold, fontFamily: Fonts.mono, fontSize: 14, fontWeight: '700' },
+  statRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  statLabel: { fontFamily: Fonts.mono, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
+  statValue: { color: SystemColors.text, fontFamily: Fonts.mono, fontSize: 14, fontWeight: '700' },
+});

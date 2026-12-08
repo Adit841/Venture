@@ -6,10 +6,24 @@ import {
   DEFAULT_TITLE,
 } from '@/constants/game';
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 4;
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function daysAgoIsoDate(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+function startOfWeekIsoDate(): string {
+  const date = new Date();
+  const day = date.getUTCDay(); // 0 Sun
+  const diff = day === 0 ? 6 : day - 1; // Monday start
+  date.setUTCDate(date.getUTCDate() - diff);
+  return date.toISOString().slice(0, 10);
 }
 
 export async function migrateDb(db: SQLiteDatabase): Promise<void> {
@@ -214,6 +228,158 @@ CREATE TABLE settings (
     );
 
     currentDbVersion = 1;
+  }
+
+  if (currentDbVersion === 1) {
+    const templates = await db.getAllAsync<{ id: number }>('SELECT id FROM quest_template ORDER BY id ASC');
+    const yesterday = daysAgoIsoDate(1);
+    const twoDaysAgo = daysAgoIsoDate(2);
+
+    if (templates[0]) {
+      await db.runAsync(
+        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+         VALUES (?, ?, 'completed', NULL, ?)`,
+        templates[0].id,
+        yesterday,
+        `${yesterday}T08:30:00.000Z`
+      );
+    }
+    if (templates[1]) {
+      await db.runAsync(
+        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+         VALUES (?, ?, 'missed', NULL, NULL)`,
+        templates[1].id,
+        yesterday
+      );
+    }
+    if (templates[2]) {
+      await db.runAsync(
+        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+         VALUES (?, ?, 'completed', NULL, ?)`,
+        templates[2].id,
+        twoDaysAgo,
+        `${twoDaysAgo}T19:10:00.000Z`
+      );
+    }
+
+    await db.runAsync(
+      `INSERT INTO weekly_boss (week_start, title, target, xp, gold, status)
+       VALUES (?, ?, ?, ?, ?, 'pending')`,
+      startOfWeekIsoDate(),
+      'Beat yesterday\'s pushup record',
+      15,
+      80,
+      25
+    );
+
+    currentDbVersion = 2;
+  }
+
+  if (currentDbVersion === 2) {
+    // Ensure demo archive rows exist even if an earlier seed was skipped.
+    const history = await db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM quest_instance
+       WHERE status IN ('completed', 'missed', 'approved')`
+    );
+    const bosses = await db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM weekly_boss`
+    );
+
+    if ((history?.count ?? 0) === 0) {
+      const templates = await db.getAllAsync<{ id: number }>(
+        'SELECT id FROM quest_template ORDER BY id ASC'
+      );
+      const yesterday = daysAgoIsoDate(1);
+      const twoDaysAgo = daysAgoIsoDate(2);
+
+      if (templates[0]) {
+        await db.runAsync(
+          `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+           VALUES (?, ?, 'completed', NULL, ?)`,
+          templates[0].id,
+          yesterday,
+          `${yesterday}T08:30:00.000Z`
+        );
+      }
+      if (templates[1]) {
+        await db.runAsync(
+          `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+           VALUES (?, ?, 'missed', NULL, NULL)`,
+          templates[1].id,
+          yesterday
+        );
+      }
+      if (templates[2]) {
+        await db.runAsync(
+          `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+           VALUES (?, ?, 'completed', NULL, ?)`,
+          templates[2].id,
+          twoDaysAgo,
+          `${twoDaysAgo}T19:10:00.000Z`
+        );
+      }
+    }
+
+    if ((bosses?.count ?? 0) === 0) {
+      await db.runAsync(
+        `INSERT INTO weekly_boss (week_start, title, target, xp, gold, status)
+         VALUES (?, ?, ?, ?, ?, 'pending')`,
+        startOfWeekIsoDate(),
+        'Beat yesterday\'s pushup record',
+        15,
+        80,
+        25
+      );
+    }
+
+    currentDbVersion = 3;
+  }
+
+  if (currentDbVersion === 3) {
+    const pbCount = await db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM personal_best`
+    );
+
+    if ((pbCount?.count ?? 0) === 0) {
+      const today = todayIsoDate();
+      await db.runAsync(
+        `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
+        'pushups',
+        12,
+        today
+      );
+      await db.runAsync(
+        `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
+        'plank_seconds',
+        25,
+        today
+      );
+      await db.runAsync(
+        `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
+        'run_1km_seconds',
+        420,
+        today
+      );
+    }
+
+    await db.runAsync(
+      `UPDATE hunter
+       SET streak = 2, longest_streak = 4, xp = 35, gold = 50
+       WHERE id = 1`
+    );
+    await db.runAsync(
+      `UPDATE stats
+       SET str = 3, agi = 2, vit = 3, intel = 2, discipline = 2
+       WHERE hunter_id = 1`
+    );
+
+    // Demo PIN for admin UI shell (plain for now; hash later)
+    await db.runAsync(
+      `UPDATE settings SET admin_pin_hash = ? WHERE id = 1`,
+      '1234'
+    );
+
+    currentDbVersion = 4;
   }
 
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);

@@ -54,6 +54,23 @@ export type QuestInstance = {
   completedAt: string | null;
 };
 
+/** Joined daily quest row for UI. */
+export type DailyQuest = {
+  id: number;
+  templateId: number;
+  date: string;
+  status: QuestStatus;
+  title: string;
+  description: string;
+  category: QuestCategory;
+  xp: number;
+  gold: number;
+  targetValue: number;
+  unit: string;
+  timerSeconds: number | null;
+  proofType: ProofType;
+};
+
 export type Settings = {
   id: number;
   adminPinHash: string | null;
@@ -69,3 +86,62 @@ export type StatusSnapshot = {
   todayTotal: number;
   xpToNextLevel: number;
 };
+
+export type QuestLogEntry = DailyQuest & {
+  completedAt: string | null;
+};
+
+export type WeeklyBoss = {
+  id: number;
+  weekStart: string;
+  title: string;
+  target: number;
+  xp: number;
+  gold: number;
+  status: QuestStatus | 'defeated';
+};
+
+export type QuestLogTab = 'daily' | 'boss' | 'special';
+
+export type Reward = {
+  id: number;
+  title: string;
+  goldCost: number;
+  active: boolean;
+};
+
+export type RewardRequest = {
+  id: number;
+  rewardId: number;
+  rewardTitle: string;
+  goldCost: number;
+  status: RewardRequestStatus;
+  createdAt: string;
+};
+
+export type PersonalBest = {
+  exercise: string;
+  value: number;
+  date: string;
+  unit: string;
+};
+
+export type StatPoint = {
+  label: string;
+  str: number;
+  agi: number;
+  vit: number;
+  int: number;
+  discipline: number;
+};
+
+export type ProgressSnapshot = {
+  hunter: Hunter;
+  stats: Stats;
+  personalBests: PersonalBest[];
+  weeklyCompletionRate: number;
+  totalXpEarned: number;
+  statHistory: StatPoint[];
+};
+
+export type AdminPanel = 'overview' | 'quests' | 'rewards' | 'approvals' | 'settings';

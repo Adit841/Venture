@@ -1,17 +1,64 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomTabInset, Fonts, Spacing, SystemColors } from '@/constants/theme';
+import { QuestCard } from '@/components/quests/quest-card';
+import { BottomTabInset, Fonts, MaxContentWidth, Spacing, SystemColors } from '@/constants/theme';
+import { useTodayQuests } from '@/hooks/use-today-quests';
 
 export default function QuestsScreen() {
+  const { quests, loading, error, completeQuest, completedCount, totalCount } = useTodayQuests();
+
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <Text style={styles.heading}>[ DAILY QUEST ]</Text>
-        <Text style={styles.body}>
-          Quest completion, timers, and XP rewards land in Chunk 2.
-        </Text>
-        <Text style={styles.hint}>Status Window is live. Quests come next.</Text>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}>
+          <Text style={styles.heading}>[ DAILY QUEST ]</Text>
+          <Text style={styles.subheading}>Today&apos;s objectives have arrived.</Text>
+
+          <View style={styles.progressCard}>
+            <Text style={styles.progressLabel}>PROGRESS</Text>
+            <Text style={styles.progressValue}>
+              {completedCount}/{totalCount}
+            </Text>
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          {loading && (
+            <View style={styles.centerBox}>
+              <ActivityIndicator color={SystemColors.glow} />
+              <Text style={styles.systemMsg}>[ Loading quest board... ]</Text>
+            </View>
+          )}
+
+          {!loading && error && (
+            <View style={styles.centerBox}>
+              <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>
+            </View>
+          )}
+
+          {!loading && !error && quests.length === 0 && (
+            <View style={styles.centerBox}>
+              <Text style={styles.systemMsg}>[ No daily quests scheduled ]</Text>
+            </View>
+          )}
+
+          {!loading &&
+            !error &&
+            quests.map((quest) => (
+              <QuestCard key={quest.id} quest={quest} onComplete={completeQuest} />
+            ))}
+        </ScrollView>
       </SafeAreaView>
     </View>
   );
@@ -24,10 +71,15 @@ const styles = StyleSheet.create({
   },
   safe: {
     flex: 1,
+  },
+  content: {
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
     paddingBottom: BottomTabInset + Spacing.four,
-    gap: Spacing.two,
+    maxWidth: MaxContentWidth,
+    width: '100%',
+    alignSelf: 'center',
+    gap: Spacing.three,
   },
   heading: {
     color: SystemColors.glow,
@@ -36,14 +88,57 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 2,
   },
-  body: {
-    color: SystemColors.text,
+  subheading: {
+    color: SystemColors.textSecondary,
     fontSize: 16,
-    lineHeight: 24,
+    marginBottom: Spacing.one,
   },
-  hint: {
+  progressCard: {
+    backgroundColor: SystemColors.panel,
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+    borderRadius: 12,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  progressLabel: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
+  progressValue: {
+    color: SystemColors.text,
+    fontFamily: Fonts.mono,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: SystemColors.xpTrack,
+    overflow: 'hidden',
+    marginTop: 4,
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: SystemColors.success,
+  },
+  centerBox: {
+    minHeight: 160,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  systemMsg: {
     color: SystemColors.textSecondary,
     fontFamily: Fonts.mono,
     fontSize: 12,
+  },
+  errorMsg: {
+    color: SystemColors.danger,
+    fontFamily: Fonts.mono,
+    fontSize: 12,
+    textAlign: 'center',
   },
 });
