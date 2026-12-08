@@ -3,15 +3,21 @@ import { useCallback, useRef, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
 import {
+  adminApplyShieldToDate,
   getAdminOverview,
+  getAdminRestDay,
   getAllRewards,
+  getFailedUnshieldedDates,
+  getHunterShields,
   getPendingQuestApprovals,
   getQuestTemplates,
   getRewardRequests,
   resolveRewardRequest,
   setRewardActive,
+  updateAdminRestDay,
   verifyAdminPin,
 } from '@/db/queries';
+import type { ApplyShieldResult } from '@/game/daily-rollover-engine';
 import { approveQuest, rejectQuest } from '@/game/quest-engine';
 import type { ApproveQuestResult, RejectQuestResult } from '@/game/types';
 import type { QuestTemplate, Reward, RewardRequest } from '@/types/hunter';
@@ -33,8 +39,12 @@ export function useAdmin() {
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [requests, setRequests] = useState<RewardRequest[]>([]);
   const [questApprovals, setQuestApprovals] = useState<PendingQuestApproval[]>([]);
+  const [restDay, setRestDay] = useState(7);
+  const [shields, setShields] = useState(0);
+  const [failedDates, setFailedDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const questApprovalInflight = useRef(new Set<number>());
+  const shieldInflight = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -46,18 +56,27 @@ export function useAdmin() {
         nextRewards,
         nextRequests,
         nextQuestApprovals,
+        nextRestDay,
+        nextShields,
+        nextFailedDates,
       ] = await Promise.all([
         getAdminOverview(db),
         getQuestTemplates(db),
         getAllRewards(db),
         getRewardRequests(db),
         getPendingQuestApprovals(db),
+        getAdminRestDay(db),
+        getHunterShields(db),
+        getFailedUnshieldedDates(db),
       ]);
       setOverview(nextOverview);
       setTemplates(nextTemplates);
       setRewards(nextRewards);
       setRequests(nextRequests);
       setQuestApprovals(nextQuestApprovals);
+      setRestDay(nextRestDay);
+      setShields(nextShields);
+      setFailedDates(nextFailedDates);
     } finally {
       setLoading(false);
     }
@@ -134,6 +153,40 @@ export function useAdmin() {
     [refresh]
   );
 
+  const saveRestDay = useCallback(
+    async (isoWeekday: number) => {
+      const db = await getDatabase();
+      await updateAdminRestDay(db, isoWeekday);
+      setRestDay(isoWeekday);
+    },
+    []
+  );
+
+  const applyShield = useCallback(
+    async (date: string): Promise<ApplyShieldResult> => {
+      if (shieldInflight.current.has(date)) {
+        return {
+          ok: false,
+          code: 'shield_already_applied',
+          message: 'Shield application already in progress',
+        };
+      }
+
+      shieldInflight.current.add(date);
+      try {
+        const db = await getDatabase();
+        const result = await adminApplyShieldToDate(db, date);
+        if (result.ok) {
+          await refresh();
+        }
+        return result;
+      } finally {
+        shieldInflight.current.delete(date);
+      }
+    },
+    [refresh]
+  );
+
   useFocusEffect(
     useCallback(() => {
       if (unlocked) {
@@ -150,6 +203,9 @@ export function useAdmin() {
     rewards,
     requests,
     questApprovals,
+    restDay,
+    shields,
+    failedDates,
     loading,
     unlock,
     lock,
@@ -157,5 +213,7 @@ export function useAdmin() {
     toggleReward,
     resolveRequest,
     resolveQuestApproval,
+    saveRestDay,
+    applyShield,
   };
 }

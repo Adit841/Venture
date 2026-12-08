@@ -1,6 +1,13 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { xpRequiredForLevel } from '@/constants/game';
+import { ensureTodayQuests } from '@/db/ensure-today-quests';
+import {
+  applyShieldToFailedDate,
+  ensureDailyRollover,
+  getRestDaySetting,
+  setRestDaySetting,
+} from '@/game/daily-rollover-engine';
 import type {
   DailyQuest,
   Hunter,
@@ -19,6 +26,7 @@ import type {
   StatusSnapshot,
   WeeklyBoss,
 } from '@/types/hunter';
+import { getLocalDateString } from '@/utils/local-date';
 
 type HunterRow = {
   id: number;
@@ -68,10 +76,6 @@ function mapStats(row: StatsRow): Stats {
   };
 }
 
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 type DailyQuestRow = {
   id: number;
   template_id: number;
@@ -114,7 +118,10 @@ export async function getStatusSnapshot(db: SQLiteDatabase): Promise<StatusSnaps
     return null;
   }
 
-  const date = todayIsoDate();
+  await ensureDailyRollover(db);
+  await ensureTodayQuests(db);
+
+  const date = getLocalDateString();
   const counts = await db.getFirstAsync<{ total: number; completed: number }>(
     `SELECT
        COUNT(*) AS total,
@@ -124,7 +131,10 @@ export async function getStatusSnapshot(db: SQLiteDatabase): Promise<StatusSnaps
     date
   );
 
-  const hunter = mapHunter(hunterRow);
+  // Re-read hunter after rollover may have refreshed streak fields.
+  const hunterFresh =
+    (await db.getFirstAsync<HunterRow>('SELECT * FROM hunter WHERE id = 1')) ?? hunterRow;
+  const hunter = mapHunter(hunterFresh);
 
   return {
     hunter,
@@ -136,7 +146,10 @@ export async function getStatusSnapshot(db: SQLiteDatabase): Promise<StatusSnaps
 }
 
 export async function getTodayQuests(db: SQLiteDatabase): Promise<DailyQuest[]> {
-  const date = todayIsoDate();
+  await ensureDailyRollover(db);
+  await ensureTodayQuests(db);
+
+  const date = getLocalDateString();
   const rows = await db.getAllAsync<DailyQuestRow>(
     `SELECT
        qi.id,
@@ -364,7 +377,7 @@ export async function ensureProgressDemoData(db: SQLiteDatabase): Promise<void> 
   );
 
   if ((pbCount?.total ?? 0) === 0) {
-    const today = todayIsoDate();
+    const today = getLocalDateString();
     await db.runAsync(
       `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
       'pushups',
@@ -673,4 +686,30 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
     questTemplates: templates?.total ?? 0,
     weeklyCompletionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
   };
+}
+
+export async function getAdminRestDay(db: SQLiteDatabase): Promise<number> {
+  return getRestDaySetting(db);
+}
+
+export async function updateAdminRestDay(db: SQLiteDatabase, isoWeekday: number): Promise<void> {
+  await setRestDaySetting(db, isoWeekday);
+}
+
+export async function getHunterShields(db: SQLiteDatabase): Promise<number> {
+  const row = await db.getFirstAsync<{ shields: number }>('SELECT shields FROM hunter WHERE id = 1');
+  return row?.shields ?? 0;
+}
+
+export async function getFailedUnshieldedDates(db: SQLiteDatabase): Promise<string[]> {
+  const rows = await db.getAllAsync<{ date: string }>(
+    `SELECT date FROM daily_outcome
+     WHERE outcome = 'failed' AND shield_applied = 0
+     ORDER BY date DESC`
+  );
+  return rows.map((row) => row.date);
+}
+
+export async function adminApplyShieldToDate(db: SQLiteDatabase, date: string) {
+  return applyShieldToFailedDate(db, date);
 }

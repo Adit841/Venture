@@ -74,9 +74,19 @@ export type DailyQuest = {
 export type Settings = {
   id: number;
   adminPinHash: string | null;
+  /** ISO weekday 1–7 (Monday–Sunday). */
   restDay: number;
   notificationTime: string;
   dailyCaps: string;
+  /** Last acknowledged local date for daily rollover; null until first run. */
+  lastRolloverDate: string | null;
+};
+
+export type DailyOutcome = {
+  date: string;
+  outcome: 'success' | 'failed' | 'rest';
+  shieldApplied: boolean;
+  updatedAt: string;
 };
 
 export type StatusSnapshot = {

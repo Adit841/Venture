@@ -1,6 +1,7 @@
 import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 
 import type { StatKey } from '@/constants/game';
+import { refreshDayOutcomeAndStreakInTxn } from '@/game/daily-rollover-engine';
 import {
   applyXpGain,
   parseQuestPayout,
@@ -19,6 +20,7 @@ import type { ProofType, QuestStatus, Stats } from '@/types/hunter';
 
 type QuestWorkRow = {
   id: number;
+  date: string;
   status: QuestStatus;
   proof_uri: string | null;
   title: string;
@@ -84,6 +86,7 @@ async function loadQuest(
   return db.getFirstAsync<QuestWorkRow>(
     `SELECT
        qi.id,
+       qi.date,
        qi.status,
        qi.proof_uri,
        qt.title,
@@ -269,6 +272,8 @@ export async function completeQuest(
         }
 
         // No XP / Gold / stats awarded until parent approval.
+        await refreshDayOutcomeAndStreakInTxn(txn, quest.date);
+
         outcome = {
           ok: true,
           kind: 'awaiting_approval',
@@ -299,6 +304,9 @@ export async function completeQuest(
       if (!awarded.ok) {
         throw new QuestEngineRollbackError(awarded);
       }
+
+      // Keep historical daily_outcome/streak in sync if this date already closed.
+      await refreshDayOutcomeAndStreakInTxn(txn, quest.date);
 
       outcome = {
         ok: true,
@@ -371,6 +379,9 @@ export async function approveQuest(
         throw new QuestEngineRollbackError(awarded);
       }
 
+      // Late approval may flip a historical failed day to success.
+      await refreshDayOutcomeAndStreakInTxn(txn, quest.date);
+
       outcome = {
         ok: true,
         kind: 'approved',
@@ -429,6 +440,8 @@ export async function rejectQuest(
       );
       return;
     }
+
+    await refreshDayOutcomeAndStreakInTxn(txn, quest.date);
 
     outcome = {
       ok: true,

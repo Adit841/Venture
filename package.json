@@ -45,7 +45,10 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "verify:quest-engine": "bun scripts/verify-quest-engine.ts"
+    "verify:quest-engine": "bun scripts/verify-quest-engine.ts",
+    "verify:daily-quests": "bun scripts/verify-daily-quests.ts",
+    "verify:migration-v5": "bun scripts/verify-migration-v5.ts",
+    "verify:daily-rollover": "bun scripts/verify-daily-rollover.ts"
   },
   "private": true
 }

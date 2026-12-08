@@ -5,8 +5,12 @@ import {
   DEFAULT_RANK,
   DEFAULT_TITLE,
 } from '@/constants/game';
+import {
+  planQuestInstanceDedupe,
+  type QuestInstanceDedupeRow,
+} from '@/db/quest-instance-dedupe';
 
-const DATABASE_VERSION = 4;
+const DATABASE_VERSION = 6;
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
@@ -380,6 +384,77 @@ CREATE TABLE settings (
     );
 
     currentDbVersion = 4;
+  }
+
+  if (currentDbVersion === 4) {
+    // Deduplicate (template_id, date) by meaning, not MIN(id), then enforce uniqueness.
+    // All deletes/merges + index creation run in one transaction for install safety.
+    await db.withTransactionAsync(async () => {
+      const rows = await db.getAllAsync<QuestInstanceDedupeRow>(
+        `SELECT id, template_id, date, status, proof_uri, completed_at
+         FROM quest_instance`
+      );
+
+      const plans = planQuestInstanceDedupe(rows);
+
+      for (const plan of plans) {
+        const kept = rows.find((row) => row.id === plan.keepId);
+        const needsMerge =
+          kept != null &&
+          (kept.status !== plan.merged.status ||
+            kept.proof_uri !== plan.merged.proofUri ||
+            kept.completed_at !== plan.merged.completedAt);
+
+        if (needsMerge) {
+          await db.runAsync(
+            `UPDATE quest_instance
+             SET status = ?, proof_uri = ?, completed_at = ?
+             WHERE id = ?`,
+            plan.merged.status,
+            plan.merged.proofUri,
+            plan.merged.completedAt,
+            plan.keepId
+          );
+        }
+
+        for (const deleteId of plan.deleteIds) {
+          await db.runAsync(`DELETE FROM quest_instance WHERE id = ?`, deleteId);
+        }
+      }
+
+      await db.execAsync(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
+  ON quest_instance(template_id, date);
+`);
+    });
+
+    currentDbVersion = 5;
+  }
+
+  if (currentDbVersion === 5) {
+    // Phase 2: rollover cursor + durable daily outcomes for streak recalculation.
+    // Legacy rest_day was seeded as 0 (unused). ISO weekdays are 1–7 (Mon–Sun);
+    // normalize invalid values to Sunday (7), the product default.
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+ALTER TABLE settings ADD COLUMN last_rollover_date TEXT;
+
+CREATE TABLE daily_outcome (
+  date TEXT PRIMARY KEY NOT NULL,
+  outcome TEXT NOT NULL,
+  shield_applied INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+`);
+
+      await db.runAsync(
+        `UPDATE settings
+         SET rest_day = 7
+         WHERE rest_day < 1 OR rest_day > 7`
+      );
+    });
+
+    currentDbVersion = 6;
   }
 
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);

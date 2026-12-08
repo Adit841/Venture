@@ -11,6 +11,7 @@ import {
 
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
+import { ISO_WEEKDAYS } from '@/constants/weekdays';
 import { useAdmin } from '@/hooks/use-admin';
 import { useResponsive } from '@/hooks/use-responsive';
 import type { AdminPanel } from '@/types/hunter';
@@ -32,12 +33,17 @@ export default function AdminScreen() {
     rewards,
     requests,
     questApprovals,
+    restDay,
+    shields,
+    failedDates,
     loading,
     unlock,
     lock,
     toggleReward,
     resolveRequest,
     resolveQuestApproval,
+    saveRestDay,
+    applyShield,
   } = useAdmin();
   const { isPhone } = useResponsive();
   const [pin, setPin] = useState('');
@@ -212,13 +218,59 @@ export default function AdminScreen() {
           )}
 
           {!loading && panel === 'settings' && (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>System Settings</Text>
-              <Text style={styles.cardDesc}>
-                Rest day, notification time, daily caps, and PIN change will land in a later
-                mechanics chunk. UI shell is ready.
-              </Text>
-              <Text style={styles.hint}>Current demo PIN: 1234</Text>
+            <View style={styles.list}>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Weekly Rest Day</Text>
+                <Text style={styles.cardDesc}>
+                  No daily quests are generated on this weekday. Rest days are neutral for
+                  streaks.
+                </Text>
+                <View style={styles.weekdayGrid}>
+                  {ISO_WEEKDAYS.map((day) => (
+                    <Pressable
+                      key={day.value}
+                      onPress={() => saveRestDay(day.value)}
+                      style={[
+                        styles.weekdayChip,
+                        restDay === day.value && styles.weekdayChipActive,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.weekdayChipText,
+                          restDay === day.value && styles.weekdayChipTextActive,
+                        ]}>
+                        {isPhone ? day.short : day.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Streak Shields</Text>
+                <Text style={styles.cardDesc}>
+                  Apply one shield to a failed date. Protected failures neither reset nor
+                  grow the streak.
+                </Text>
+                <Text style={styles.hint}>Available shields: {shields}</Text>
+                {failedDates.length === 0 ? (
+                  <Text style={styles.hint}>No failed dates awaiting a shield.</Text>
+                ) : (
+                  failedDates.map((date) => (
+                    <View key={date} style={styles.shieldRow}>
+                      <Text style={styles.cardTitle}>{date}</Text>
+                      <Pressable
+                        style={[styles.primaryBtn, shields <= 0 && styles.primaryBtnDisabled]}
+                        disabled={shields <= 0}
+                        onPress={() => applyShield(date)}>
+                        <Text style={styles.primaryBtnText}>APPLY SHIELD</Text>
+                      </Pressable>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              <Text style={styles.hint}>Notifications and daily caps stay in a later chunk.</Text>
             </View>
           )}
         </>
@@ -278,14 +330,48 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     minHeight: 48,
     paddingVertical: 14,
+    paddingHorizontal: Spacing.three,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  primaryBtnDisabled: {
+    opacity: 0.4,
   },
   primaryBtnText: {
     color: SystemColors.background,
     fontFamily: Fonts.mono,
     fontWeight: '800',
     letterSpacing: 1,
+  },
+  weekdayGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  weekdayChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+    backgroundColor: SystemColors.panelElevated,
+  },
+  weekdayChipActive: {
+    borderColor: SystemColors.glow,
+    backgroundColor: SystemColors.glowSoft,
+  },
+  weekdayChipText: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  weekdayChipTextActive: {
+    color: SystemColors.glow,
+  },
+  shieldRow: {
+    gap: 8,
+    paddingTop: 4,
   },
   hint: { color: SystemColors.textMuted, fontFamily: Fonts.mono, fontSize: 11 },
   errorMsg: { color: SystemColors.danger, fontFamily: Fonts.mono, fontSize: 12 },
