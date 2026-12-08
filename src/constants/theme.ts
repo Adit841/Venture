@@ -1,26 +1,45 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
+import { Platform } from 'react-native';
 
 import '@/global.css';
 
-import { Platform } from 'react-native';
+/** Solo Leveling "System" palette — always dark. */
+export const SystemColors = {
+  background: '#050A14',
+  panel: '#0B1524',
+  panelElevated: '#122033',
+  border: '#1E3A5F',
+  glow: '#3BA7FF',
+  glowSoft: 'rgba(59, 167, 255, 0.18)',
+  text: '#E8F4FF',
+  textSecondary: '#7E9BB8',
+  textMuted: '#4F6B86',
+  gold: '#F0C14A',
+  success: '#3DDC97',
+  danger: '#FF5C7A',
+  str: '#FF6B6B',
+  agi: '#4ECDC4',
+  vit: '#45B7D1',
+  int: '#A78BFA',
+  discipline: '#F0C14A',
+  xpTrack: '#1A2A40',
+  xpFill: '#3BA7FF',
+} as const;
 
+/** Kept for existing themed helpers; both map to System dark. */
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: SystemColors.text,
+    background: SystemColors.background,
+    backgroundElement: SystemColors.panel,
+    backgroundSelected: SystemColors.panelElevated,
+    textSecondary: SystemColors.textSecondary,
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: SystemColors.text,
+    background: SystemColors.background,
+    backgroundElement: SystemColors.panel,
+    backgroundSelected: SystemColors.panelElevated,
+    textSecondary: SystemColors.textSecondary,
   },
 } as const;
 
@@ -28,13 +47,9 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {

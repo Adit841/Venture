@@ -1,0 +1,220 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import {
+  DEFAULT_HUNTER_NAME,
+  DEFAULT_RANK,
+  DEFAULT_TITLE,
+} from '@/constants/game';
+
+const DATABASE_VERSION = 1;
+
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function migrateDb(db: SQLiteDatabase): Promise<void> {
+  const result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  let currentDbVersion = result?.user_version ?? 0;
+
+  if (currentDbVersion >= DATABASE_VERSION) {
+    return;
+  }
+
+  if (currentDbVersion === 0) {
+    await db.execAsync(`
+PRAGMA journal_mode = 'wal';
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE hunter (
+  id INTEGER PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 1,
+  xp INTEGER NOT NULL DEFAULT 0,
+  gold INTEGER NOT NULL DEFAULT 0,
+  rank TEXT NOT NULL DEFAULT 'E',
+  title TEXT NOT NULL,
+  streak INTEGER NOT NULL DEFAULT 0,
+  longest_streak INTEGER NOT NULL DEFAULT 0,
+  shields INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE stats (
+  hunter_id INTEGER PRIMARY KEY NOT NULL,
+  str INTEGER NOT NULL DEFAULT 1,
+  agi INTEGER NOT NULL DEFAULT 1,
+  vit INTEGER NOT NULL DEFAULT 1,
+  intel INTEGER NOT NULL DEFAULT 1,
+  discipline INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (hunter_id) REFERENCES hunter(id)
+);
+
+CREATE TABLE quest_template (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  category TEXT NOT NULL,
+  stat_rewards TEXT NOT NULL,
+  xp INTEGER NOT NULL,
+  gold INTEGER NOT NULL,
+  target_value REAL NOT NULL,
+  unit TEXT NOT NULL,
+  timer_seconds INTEGER,
+  proof_type TEXT NOT NULL DEFAULT 'none',
+  daily_cap REAL,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE quest_instance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  template_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  proof_uri TEXT,
+  completed_at TEXT,
+  FOREIGN KEY (template_id) REFERENCES quest_template(id)
+);
+
+CREATE TABLE weekly_boss (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  week_start TEXT NOT NULL,
+  title TEXT NOT NULL,
+  target REAL NOT NULL,
+  xp INTEGER NOT NULL,
+  gold INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+);
+
+CREATE TABLE reward (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  title TEXT NOT NULL,
+  gold_cost INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE reward_request (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  reward_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (reward_id) REFERENCES reward(id)
+);
+
+CREATE TABLE personal_best (
+  exercise TEXT PRIMARY KEY NOT NULL,
+  value REAL NOT NULL,
+  date TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+  id INTEGER PRIMARY KEY NOT NULL,
+  admin_pin_hash TEXT,
+  rest_day INTEGER NOT NULL DEFAULT 0,
+  notification_time TEXT NOT NULL DEFAULT '07:00',
+  daily_caps TEXT NOT NULL DEFAULT '{}'
+);
+`);
+
+    await db.runAsync(
+      `INSERT INTO hunter (id, name, level, xp, gold, rank, title, streak, longest_streak, shields)
+       VALUES (1, ?, 1, 0, 50, ?, ?, 0, 0, 0)`,
+      DEFAULT_HUNTER_NAME,
+      DEFAULT_RANK,
+      DEFAULT_TITLE
+    );
+
+    await db.runAsync(
+      `INSERT INTO stats (hunter_id, str, agi, vit, intel, discipline)
+       VALUES (1, 1, 1, 1, 1, 1)`
+    );
+
+    await db.runAsync(
+      `INSERT INTO settings (id, admin_pin_hash, rest_day, notification_time, daily_caps)
+       VALUES (1, NULL, 0, '07:00', '{}')`
+    );
+
+    const starterQuests: {
+      title: string;
+      description: string;
+      category: string;
+      statRewards: string;
+      xp: number;
+      gold: number;
+      targetValue: number;
+      unit: string;
+      timerSeconds: number | null;
+    }[] = [
+      {
+        title: 'Pushups',
+        description: 'Complete your pushup set. Keep form tight.',
+        category: 'physical',
+        statRewards: JSON.stringify({ str: 1 }),
+        xp: 20,
+        gold: 5,
+        targetValue: 10,
+        unit: 'reps',
+        timerSeconds: null,
+      },
+      {
+        title: '10-Minute Walk',
+        description: 'Walk or light jog to build stamina.',
+        category: 'physical',
+        statRewards: JSON.stringify({ vit: 1 }),
+        xp: 20,
+        gold: 5,
+        targetValue: 10,
+        unit: 'minutes',
+        timerSeconds: 600,
+      },
+      {
+        title: 'Read for 15 Minutes',
+        description: 'Read anything that sharpens your mind.',
+        category: 'intelligence',
+        statRewards: JSON.stringify({ int: 1 }),
+        xp: 15,
+        gold: 4,
+        targetValue: 15,
+        unit: 'minutes',
+        timerSeconds: 900,
+      },
+    ];
+
+    for (const quest of starterQuests) {
+      const result = await db.runAsync(
+        `INSERT INTO quest_template
+          (title, description, category, stat_rewards, xp, gold, target_value, unit, timer_seconds, proof_type, daily_cap, active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', NULL, 1)`,
+        quest.title,
+        quest.description,
+        quest.category,
+        quest.statRewards,
+        quest.xp,
+        quest.gold,
+        quest.targetValue,
+        quest.unit,
+        quest.timerSeconds
+      );
+
+      await db.runAsync(
+        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
+         VALUES (?, ?, 'pending', NULL, NULL)`,
+        result.lastInsertRowId,
+        todayIsoDate()
+      );
+    }
+
+    await db.runAsync(
+      `INSERT INTO reward (title, gold_cost, active) VALUES (?, ?, 1)`,
+      'Extra 30 min gaming',
+      40
+    );
+    await db.runAsync(
+      `INSERT INTO reward (title, gold_cost, active) VALUES (?, ?, 1)`,
+      'Anime episode night',
+      60
+    );
+
+    currentDbVersion = 1;
+  }
+
+  await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
+}
