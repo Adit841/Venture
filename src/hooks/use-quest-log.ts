@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
 import { ensureQuestLogDemoData, getQuestLogEntries, getWeeklyBosses } from '@/db/queries';
@@ -29,9 +30,11 @@ export function useQuestLog() {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   return { entries, bosses, loading, error, refresh };
 }

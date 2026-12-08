@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
-import { getTodayQuests, markQuestCompleted } from '@/db/queries';
+import { getTodayQuests } from '@/db/queries';
+import { completeQuest as completeQuestEngine } from '@/game/quest-engine';
+import type { CompleteQuestInput, CompleteQuestResult } from '@/game/types';
 import type { DailyQuest } from '@/types/hunter';
 
 export function useTodayQuests() {
   const [quests, setQuests] = useState<DailyQuest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const inflight = useRef(new Set<number>());
 
   const refresh = useCallback(async () => {
     try {
@@ -23,18 +27,42 @@ export function useTodayQuests() {
     }
   }, []);
 
-  const completeQuest = useCallback(async (questId: number) => {
-    const db = await getDatabase();
-    await markQuestCompleted(db, questId);
-    await refresh();
-  }, [refresh]);
+  const completeQuest = useCallback(
+    async (
+      questId: number,
+      input: CompleteQuestInput = {}
+    ): Promise<CompleteQuestResult> => {
+      if (inflight.current.has(questId)) {
+        return {
+          ok: false,
+          code: 'not_pending',
+          message: 'Quest completion already in progress',
+        };
+      }
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+      inflight.current.add(questId);
+      try {
+        const db = await getDatabase();
+        const result = await completeQuestEngine(db, questId, input);
+        if (result.ok) {
+          await refresh();
+        }
+        return result;
+      } finally {
+        inflight.current.delete(questId);
+      }
+    },
+    [refresh]
+  );
 
-  const completedCount = quests.filter((q) =>
-    q.status === 'completed' || q.status === 'approved'
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
+
+  const completedCount = quests.filter(
+    (q) => q.status === 'completed' || q.status === 'approved'
   ).length;
 
   return {

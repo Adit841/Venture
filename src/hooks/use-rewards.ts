@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
 import { getActiveRewards, getHunterGold, getRewardRequests, requestReward } from '@/db/queries';
@@ -40,9 +41,11 @@ export function useRewards() {
     [refresh]
   );
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   return { rewards, requests, gold, loading, error, refresh, request };
 }

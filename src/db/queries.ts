@@ -162,15 +162,55 @@ export async function getTodayQuests(db: SQLiteDatabase): Promise<DailyQuest[]> 
   return rows.map(mapDailyQuest);
 }
 
-/** Frontend-only complete for now — no XP/Gold/stat awards yet. */
-export async function markQuestCompleted(db: SQLiteDatabase, questId: number): Promise<void> {
-  await db.runAsync(
-    `UPDATE quest_instance
-     SET status = 'completed', completed_at = ?
-     WHERE id = ? AND status = 'pending'`,
-    new Date().toISOString(),
-    questId
+export async function getPendingQuestApprovals(
+  db: SQLiteDatabase
+): Promise<
+  {
+    id: number;
+    title: string;
+    date: string;
+    proofUri: string | null;
+    proofType: ProofType;
+    xp: number;
+    gold: number;
+    category: QuestCategory;
+  }[]
+> {
+  const rows = await db.getAllAsync<{
+    id: number;
+    title: string;
+    date: string;
+    proof_uri: string | null;
+    proof_type: ProofType;
+    xp: number;
+    gold: number;
+    category: QuestCategory;
+  }>(
+    `SELECT
+       qi.id,
+       qt.title,
+       qi.date,
+       qi.proof_uri,
+       qt.proof_type,
+       qt.xp,
+       qt.gold,
+       qt.category
+     FROM quest_instance qi
+     INNER JOIN quest_template qt ON qt.id = qi.template_id
+     WHERE qi.status = 'awaiting_approval'
+     ORDER BY qi.id ASC`
   );
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    date: row.date,
+    proofUri: row.proof_uri,
+    proofType: row.proof_type,
+    xp: row.xp,
+    gold: row.gold,
+    category: row.category,
+  }));
 }
 
 type QuestLogRow = DailyQuestRow & {
@@ -602,8 +642,11 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   questTemplates: number;
   weeklyCompletionRate: number;
 }> {
-  const approvals = await db.getFirstAsync<{ total: number }>(
+  const rewardApprovals = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM reward_request WHERE status = 'requested'`
+  );
+  const questApprovals = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM quest_instance WHERE status = 'awaiting_approval'`
   );
   const rewards = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM reward WHERE active = 1`
@@ -625,7 +668,7 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   const completed = weekStats?.completed ?? 0;
 
   return {
-    pendingApprovals: approvals?.total ?? 0,
+    pendingApprovals: (rewardApprovals?.total ?? 0) + (questApprovals?.total ?? 0),
     activeRewards: rewards?.total ?? 0,
     questTemplates: templates?.total ?? 0,
     weeklyCompletionRate: total > 0 ? Math.round((completed / total) * 100) : 0,

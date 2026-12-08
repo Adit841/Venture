@@ -33,16 +33,22 @@ function formatTimer(totalSeconds: number): string {
 
 type QuestCardProps = {
   quest: DailyQuest;
-  onComplete: (questId: number) => void;
+  onComplete: (
+    questId: number,
+    input?: { timerCompleted?: boolean }
+  ) => void | Promise<unknown>;
 };
 
 export function QuestCard({ quest, onComplete }: QuestCardProps) {
   const { isPhone } = useResponsive();
   const isDone = quest.status === 'completed' || quest.status === 'approved';
+  const isAwaiting = quest.status === 'awaiting_approval';
+  const isPending = quest.status === 'pending';
   const needsTimer = quest.timerSeconds != null && quest.timerSeconds > 0;
   const [remaining, setRemaining] = useState(quest.timerSeconds ?? 0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerFinished, setTimerFinished] = useState(!needsTimer);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!timerRunning) {
@@ -63,16 +69,37 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
     return () => clearInterval(id);
   }, [timerRunning]);
 
-  const canComplete = !isDone && (!needsTimer || timerFinished);
+  const timerReady = !needsTimer || timerFinished;
+  const canComplete = isPending && timerReady && !submitting;
   const categoryColor = CATEGORY_COLORS[quest.category];
 
+  let completeLabel = 'COMPLETE QUEST';
+  if (isDone) {
+    completeLabel = 'QUEST CLEARED';
+  } else if (isAwaiting) {
+    completeLabel = 'AWAITING APPROVAL';
+  } else if (submitting) {
+    completeLabel = 'SUBMITTING...';
+  }
+
   return (
-    <View style={[styles.card, isPhone && styles.cardPhone, isDone && styles.cardDone]}>
+    <View
+      style={[
+        styles.card,
+        isPhone && styles.cardPhone,
+        isDone && styles.cardDone,
+        isAwaiting && styles.cardAwaiting,
+      ]}>
       <View style={styles.topRow}>
         <Text style={[styles.category, { color: categoryColor }]}>
           {CATEGORY_LABELS[quest.category]}
         </Text>
-        <Text style={[styles.status, isDone && styles.statusDone]}>
+        <Text
+          style={[
+            styles.status,
+            isDone && styles.statusDone,
+            isAwaiting && styles.statusAwaiting,
+          ]}>
           {STATUS_LABELS[quest.status]}
         </Text>
       </View>
@@ -96,7 +123,7 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
         </View>
       )}
 
-      {needsTimer && !isDone && (
+      {needsTimer && isPending && (
         <View style={styles.timerBox}>
           <Text style={styles.timerLabel}>TIMER</Text>
           <Text style={styles.timerValue}>{formatTimer(remaining)}</Text>
@@ -114,14 +141,26 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
 
       <Pressable
         disabled={!canComplete}
-        onPress={() => onComplete(quest.id)}
+        onPress={() => {
+          if (!canComplete || !timerReady) {
+            return;
+          }
+          setSubmitting(true);
+          void Promise.resolve(
+            onComplete(quest.id, {
+              timerCompleted: timerReady,
+            })
+          ).finally(() => {
+            setSubmitting(false);
+          });
+        }}
         style={({ pressed }) => [
           styles.completeBtn,
           !canComplete && styles.completeBtnDisabled,
           pressed && canComplete && styles.pressed,
         ]}>
         <Text style={[styles.completeBtnText, !canComplete && styles.completeBtnTextDisabled]}>
-          {isDone ? 'QUEST CLEARED' : 'COMPLETE QUEST'}
+          {completeLabel}
         </Text>
       </Pressable>
     </View>
@@ -145,6 +184,9 @@ const styles = StyleSheet.create({
     opacity: 0.72,
     borderColor: SystemColors.success,
   },
+  cardAwaiting: {
+    borderColor: SystemColors.gold,
+  },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -164,6 +206,9 @@ const styles = StyleSheet.create({
   },
   statusDone: {
     color: SystemColors.success,
+  },
+  statusAwaiting: {
+    color: SystemColors.gold,
   },
   title: {
     color: SystemColors.text,

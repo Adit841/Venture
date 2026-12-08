@@ -31,11 +31,13 @@ export default function AdminScreen() {
     templates,
     rewards,
     requests,
+    questApprovals,
     loading,
     unlock,
     lock,
     toggleReward,
     resolveRequest,
+    resolveQuestApproval,
   } = useAdmin();
   const { isPhone } = useResponsive();
   const [pin, setPin] = useState('');
@@ -149,13 +151,44 @@ export default function AdminScreen() {
 
           {!loading && panel === 'approvals' && (
             <View style={styles.list}>
+              <Text style={styles.note}>Quest proof approvals</Text>
+              {questApprovals.length === 0 ? (
+                <Text style={styles.hint}>[ No quests awaiting approval ]</Text>
+              ) : (
+                questApprovals.map((item) => (
+                  <View key={`quest-${item.id}`} style={styles.card}>
+                    <Text style={styles.cardTitle}>{item.title}</Text>
+                    <Text style={styles.cardMeta}>
+                      {item.category.toUpperCase()} · +{item.xp} XP · +{item.gold} G ·{' '}
+                      {item.date}
+                    </Text>
+                    {item.proofUri ? (
+                      <Text style={styles.cardDesc}>Proof: {item.proofUri}</Text>
+                    ) : null}
+                    <View style={styles.rowGap}>
+                      <Pressable
+                        style={styles.approveBtn}
+                        onPress={() => resolveQuestApproval(item.id, 'approved')}>
+                        <Text style={styles.primaryBtnText}>APPROVE</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.rejectBtn}
+                        onPress={() => resolveQuestApproval(item.id, 'rejected')}>
+                        <Text style={styles.rejectText}>REJECT</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))
+              )}
+
+              <Text style={[styles.note, { marginTop: Spacing.two }]}>Reward requests</Text>
               {requests.filter((item) => item.status === 'requested').length === 0 ? (
                 <Text style={styles.hint}>[ No pending reward requests ]</Text>
               ) : (
                 requests
                   .filter((item) => item.status === 'requested')
                   .map((item) => (
-                    <View key={item.id} style={styles.card}>
+                    <View key={`reward-${item.id}`} style={styles.card}>
                       <Text style={styles.cardTitle}>{item.rewardTitle}</Text>
                       <Text style={styles.cardMeta}>
                         {item.goldCost} G · {item.createdAt.slice(0, 10)}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
 import { ensureProgressDemoData, getProgressSnapshot } from '@/db/queries';
@@ -23,9 +24,11 @@ export function useProgress() {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   return { snapshot, loading, error, refresh };
 }
