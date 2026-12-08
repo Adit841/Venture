@@ -123,10 +123,14 @@ export type Reward = {
 export type RewardRequest = {
   id: number;
   rewardId: number;
+  /** Snapshotted title at request time — not live catalogue title. */
   rewardTitle: string;
+  /** Snapshotted Gold cost at request time — not live catalogue price. */
   goldCost: number;
   status: RewardRequestStatus;
   createdAt: string;
+  /** Set when approved or rejected; null while pending. */
+  resolvedAt: string | null;
 };
 
 export type PersonalBest = {

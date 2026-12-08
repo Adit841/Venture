@@ -8,18 +8,29 @@ import {
   getAdminRestDay,
   getAllRewards,
   getFailedUnshieldedDates,
+  getHunterGold,
   getHunterShields,
   getPendingQuestApprovals,
   getQuestTemplates,
   getRewardRequests,
-  resolveRewardRequest,
-  setRewardActive,
   updateAdminRestDay,
   verifyAdminPin,
 } from '@/db/queries';
 import type { ApplyShieldResult } from '@/game/daily-rollover-engine';
 import { approveQuest, rejectQuest } from '@/game/quest-engine';
-import type { ApproveQuestResult, RejectQuestResult } from '@/game/types';
+import {
+  createReward,
+  resolveRewardRequest,
+  setRewardActive,
+  updateReward,
+} from '@/game/reward-engine';
+import type {
+  ApproveQuestResult,
+  CreateRewardResult,
+  RejectQuestResult,
+  ResolveRewardResult,
+  UpdateRewardResult,
+} from '@/game/types';
 import type { QuestTemplate, Reward, RewardRequest } from '@/types/hunter';
 
 type Overview = {
@@ -27,6 +38,7 @@ type Overview = {
   activeRewards: number;
   questTemplates: number;
   weeklyCompletionRate: number;
+  hunterGold: number;
 };
 
 type PendingQuestApproval = Awaited<ReturnType<typeof getPendingQuestApprovals>>[number];
@@ -42,8 +54,11 @@ export function useAdmin() {
   const [restDay, setRestDay] = useState(7);
   const [shields, setShields] = useState(0);
   const [failedDates, setFailedDates] = useState<string[]>([]);
+  const [hunterGold, setHunterGold] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [rewardActionError, setRewardActionError] = useState<string | null>(null);
   const questApprovalInflight = useRef(new Set<number>());
+  const rewardResolveInflight = useRef(new Set<number>());
   const shieldInflight = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
@@ -59,6 +74,7 @@ export function useAdmin() {
         nextRestDay,
         nextShields,
         nextFailedDates,
+        nextGold,
       ] = await Promise.all([
         getAdminOverview(db),
         getQuestTemplates(db),
@@ -68,6 +84,7 @@ export function useAdmin() {
         getAdminRestDay(db),
         getHunterShields(db),
         getFailedUnshieldedDates(db),
+        getHunterGold(db),
       ]);
       setOverview(nextOverview);
       setTemplates(nextTemplates);
@@ -77,6 +94,7 @@ export function useAdmin() {
       setRestDay(nextRestDay);
       setShields(nextShields);
       setFailedDates(nextFailedDates);
+      setHunterGold(nextGold);
     } finally {
       setLoading(false);
     }
@@ -102,22 +120,93 @@ export function useAdmin() {
   const lock = useCallback(() => {
     setUnlocked(false);
     setPinError(null);
+    setRewardActionError(null);
   }, []);
 
   const toggleReward = useCallback(
-    async (rewardId: number, active: boolean) => {
+    async (rewardId: number, active: boolean): Promise<UpdateRewardResult> => {
       const db = await getDatabase();
-      await setRewardActive(db, rewardId, active);
-      await refresh();
+      const result = await setRewardActive(db, rewardId, active);
+      if (result.ok) {
+        setRewardActionError(null);
+        await refresh();
+      } else {
+        setRewardActionError(result.message);
+      }
+      return result;
+    },
+    [refresh]
+  );
+
+  const addReward = useCallback(
+    async (input: { title: string; goldCost: number }): Promise<CreateRewardResult> => {
+      const db = await getDatabase();
+      const result = await createReward(db, input);
+      if (result.ok) {
+        setRewardActionError(null);
+        await refresh();
+      } else {
+        setRewardActionError(result.message);
+      }
+      return result;
+    },
+    [refresh]
+  );
+
+  const editReward = useCallback(
+    async (
+      rewardId: number,
+      input: { title: string; goldCost: number; active: boolean }
+    ): Promise<UpdateRewardResult> => {
+      const db = await getDatabase();
+      const result = await updateReward(db, rewardId, input);
+      if (result.ok) {
+        setRewardActionError(null);
+        await refresh();
+      } else {
+        setRewardActionError(result.message);
+      }
+      return result;
     },
     [refresh]
   );
 
   const resolveRequest = useCallback(
-    async (requestId: number, status: 'approved' | 'rejected') => {
-      const db = await getDatabase();
-      await resolveRewardRequest(db, requestId, status);
-      await refresh();
+    async (
+      requestId: number,
+      status: 'approved' | 'rejected'
+    ): Promise<ResolveRewardResult> => {
+      if (rewardResolveInflight.current.has(requestId)) {
+        return {
+          ok: false,
+          code: 'resolution_in_progress',
+          message: 'Reward resolution already in progress',
+        };
+      }
+
+      rewardResolveInflight.current.add(requestId);
+      try {
+        const db = await getDatabase();
+        const result = await resolveRewardRequest(db, requestId, status);
+        if (result.ok) {
+          setRewardActionError(null);
+          await refresh();
+        } else {
+          setRewardActionError(result.message);
+          // Insufficient gold leaves request pending — still refresh Gold display.
+          if (result.code === 'insufficient_gold') {
+            await refresh();
+          }
+        }
+        return result;
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Failed to resolve reward request';
+        setRewardActionError(message);
+        return { ok: false, code: 'deduct_failed', message };
+      } finally {
+        rewardResolveInflight.current.delete(requestId);
+      }
     },
     [refresh]
   );
@@ -153,14 +242,11 @@ export function useAdmin() {
     [refresh]
   );
 
-  const saveRestDay = useCallback(
-    async (isoWeekday: number) => {
-      const db = await getDatabase();
-      await updateAdminRestDay(db, isoWeekday);
-      setRestDay(isoWeekday);
-    },
-    []
-  );
+  const saveRestDay = useCallback(async (isoWeekday: number) => {
+    const db = await getDatabase();
+    await updateAdminRestDay(db, isoWeekday);
+    setRestDay(isoWeekday);
+  }, []);
 
   const applyShield = useCallback(
     async (date: string): Promise<ApplyShieldResult> => {
@@ -206,11 +292,15 @@ export function useAdmin() {
     restDay,
     shields,
     failedDates,
+    hunterGold,
     loading,
+    rewardActionError,
     unlock,
     lock,
     refresh,
     toggleReward,
+    addReward,
+    editReward,
     resolveRequest,
     resolveQuestApproval,
     saveRestDay,

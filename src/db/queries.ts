@@ -525,38 +525,39 @@ export async function getRewardRequests(db: SQLiteDatabase): Promise<RewardReque
   const rows = await db.getAllAsync<{
     id: number;
     reward_id: number;
-    title: string;
+    reward_title: string;
     gold_cost: number;
     status: RewardRequestStatus;
     created_at: string;
+    resolved_at: string | null;
   }>(
-    `SELECT rr.id, rr.reward_id, r.title, r.gold_cost, rr.status, rr.created_at
+    `SELECT
+       rr.id,
+       rr.reward_id,
+       rr.reward_title,
+       rr.gold_cost,
+       rr.status,
+       rr.created_at,
+       rr.resolved_at
      FROM reward_request rr
-     INNER JOIN reward r ON r.id = rr.reward_id
      ORDER BY rr.created_at DESC`
   );
 
   return rows.map((row) => ({
     id: row.id,
     rewardId: row.reward_id,
-    rewardTitle: row.title,
+    rewardTitle: row.reward_title,
     goldCost: row.gold_cost,
     status: row.status,
     createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
   }));
-}
-
-export async function requestReward(db: SQLiteDatabase, rewardId: number): Promise<void> {
-  await db.runAsync(
-    `INSERT INTO reward_request (reward_id, status, created_at) VALUES (?, 'requested', ?)`,
-    rewardId,
-    new Date().toISOString()
-  );
 }
 
 export async function getHunterGold(db: SQLiteDatabase): Promise<number> {
   const row = await db.getFirstAsync<{ gold: number }>('SELECT gold FROM hunter WHERE id = 1');
-  return row?.gold ?? 0;
+  const gold = row == null ? Number.NaN : Number(row.gold);
+  return Number.isFinite(gold) ? gold : 0;
 }
 
 export async function verifyAdminPin(db: SQLiteDatabase, pin: string): Promise<boolean> {
@@ -615,45 +616,12 @@ export async function getAllRewards(db: SQLiteDatabase): Promise<Reward[]> {
   }));
 }
 
-export async function setRewardActive(db: SQLiteDatabase, rewardId: number, active: boolean): Promise<void> {
-  await db.runAsync(`UPDATE reward SET active = ? WHERE id = ?`, active ? 1 : 0, rewardId);
-}
-
-export async function resolveRewardRequest(
-  db: SQLiteDatabase,
-  requestId: number,
-  status: 'approved' | 'rejected'
-): Promise<void> {
-  const request = await db.getFirstAsync<{ reward_id: number; status: string; gold_cost: number }>(
-    `SELECT rr.reward_id, rr.status, r.gold_cost
-     FROM reward_request rr
-     INNER JOIN reward r ON r.id = rr.reward_id
-     WHERE rr.id = ?`,
-    requestId
-  );
-
-  if (!request || request.status !== 'requested') {
-    return;
-  }
-
-  await db.runAsync(`UPDATE reward_request SET status = ? WHERE id = ?`, status, requestId);
-
-  if (status === 'approved') {
-    await db.runAsync(
-      `UPDATE hunter
-       SET gold = CASE WHEN gold >= ? THEN gold - ? ELSE 0 END
-       WHERE id = 1`,
-      request.gold_cost,
-      request.gold_cost
-    );
-  }
-}
-
 export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   pendingApprovals: number;
   activeRewards: number;
   questTemplates: number;
   weeklyCompletionRate: number;
+  hunterGold: number;
 }> {
   const rewardApprovals = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM reward_request WHERE status = 'requested'`
@@ -667,6 +635,7 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   const templates = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM quest_template WHERE active = 1`
   );
+  const hunterGold = await getHunterGold(db);
 
   const weekStart = startOfWeekIsoDate();
   const weekStats = await db.getFirstAsync<{ total: number; completed: number }>(
@@ -685,6 +654,7 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
     activeRewards: rewards?.total ?? 0,
     questTemplates: templates?.total ?? 0,
     weeklyCompletionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+    hunterGold,
   };
 }
 

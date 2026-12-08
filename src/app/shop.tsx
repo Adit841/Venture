@@ -6,17 +6,27 @@ import { useResponsive } from '@/hooks/use-responsive';
 import { useRewards } from '@/hooks/use-rewards';
 
 export default function ShopScreen() {
-  const { rewards, requests, gold, loading, error, request } = useRewards();
+  const { rewards, requests, gold, loading, error, actionError, request, isRequestInflight } =
+    useRewards();
   const { isPhone } = useResponsive();
+
+  const pendingCount = requests.filter((item) => item.status === 'requested').length;
 
   return (
     <ScreenScaffold>
       <Text style={styles.heading}>[ REWARDS SHOP ]</Text>
-      <Text style={styles.subheading}>Spend Gold on real-world rewards.</Text>
+      <Text style={styles.subheading}>
+        Request rewards you can afford. Gold is spent only when a parent approves.
+      </Text>
 
       <View style={styles.goldCard}>
         <Text style={styles.goldLabel}>AVAILABLE GOLD</Text>
         <Text style={styles.goldValue}>{gold}</Text>
+        {pendingCount > 0 ? (
+          <Text style={styles.pendingHint}>
+            {pendingCount} pending request{pendingCount === 1 ? '' : 's'} awaiting approval
+          </Text>
+        ) : null}
       </View>
 
       {loading && (
@@ -27,42 +37,60 @@ export default function ShopScreen() {
       )}
 
       {!loading && error && <Text style={styles.errorMsg}>[ ERROR ] {error}</Text>}
+      {!loading && actionError && <Text style={styles.errorMsg}>[ ERROR ] {actionError}</Text>}
 
       {!loading && !error && (
         <>
           <Text style={styles.section}>CATALOG</Text>
-          {rewards.map((reward) => {
-            const alreadyRequested = requests.some(
-              (item) => item.rewardId === reward.id && item.status === 'requested'
-            );
-            const canAfford = gold >= reward.goldCost;
-            const disabled = alreadyRequested || !canAfford;
+          {rewards.length === 0 ? (
+            <Text style={styles.systemMsg}>[ No active rewards ]</Text>
+          ) : (
+            rewards.map((reward) => {
+              const pendingForReward = requests.filter(
+                (item) => item.rewardId === reward.id && item.status === 'requested'
+              ).length;
+              const inflight = isRequestInflight(reward.id);
+              const canAfford = gold >= reward.goldCost;
+              const disabled = inflight || !canAfford;
 
-            return (
-              <View key={reward.id} style={[styles.card, isPhone && styles.cardPhone]}>
-                <View style={styles.cardTop}>
-                  <Text style={styles.cardTitle}>{reward.title}</Text>
-                  <Text style={styles.cardCost}>{reward.goldCost} G</Text>
+              return (
+                <View key={reward.id} style={[styles.card, isPhone && styles.cardPhone]}>
+                  <View style={styles.cardTop}>
+                    <Text style={styles.cardTitle}>{reward.title}</Text>
+                    <Text style={styles.cardCost}>{reward.goldCost} G</Text>
+                  </View>
+                  {!canAfford ? (
+                    <Text style={styles.affordHint}>
+                      Need {reward.goldCost} G — earn more Gold before requesting
+                    </Text>
+                  ) : null}
+                  {pendingForReward > 0 ? (
+                    <Text style={styles.pendingHint}>
+                      {pendingForReward} pending request{pendingForReward === 1 ? '' : 's'}
+                    </Text>
+                  ) : null}
+                  <Pressable
+                    disabled={disabled}
+                    onPress={() => {
+                      void request(reward.id);
+                    }}
+                    style={({ pressed }) => [
+                      styles.btn,
+                      disabled && styles.btnDisabled,
+                      pressed && !disabled && styles.pressed,
+                    ]}>
+                    <Text style={[styles.btnText, disabled && styles.btnTextDisabled]}>
+                      {inflight
+                        ? 'REQUESTING...'
+                        : !canAfford
+                          ? 'NOT ENOUGH GOLD'
+                          : 'REQUEST REWARD'}
+                    </Text>
+                  </Pressable>
                 </View>
-                <Pressable
-                  disabled={disabled}
-                  onPress={() => request(reward.id)}
-                  style={({ pressed }) => [
-                    styles.btn,
-                    disabled && styles.btnDisabled,
-                    pressed && !disabled && styles.pressed,
-                  ]}>
-                  <Text style={[styles.btnText, disabled && styles.btnTextDisabled]}>
-                    {alreadyRequested
-                      ? 'REQUESTED'
-                      : !canAfford
-                        ? 'NOT ENOUGH GOLD'
-                        : 'REQUEST REWARD'}
-                  </Text>
-                </Pressable>
-              </View>
-            );
-          })}
+              );
+            })
+          )}
 
           <Text style={styles.section}>YOUR REQUESTS</Text>
           {requests.length === 0 ? (
@@ -72,7 +100,9 @@ export default function ShopScreen() {
               <View key={item.id} style={styles.requestRow}>
                 <View style={styles.requestText}>
                   <Text style={styles.cardTitle}>{item.rewardTitle}</Text>
-                  <Text style={styles.requestMeta}>{item.createdAt.slice(0, 10)}</Text>
+                  <Text style={styles.requestMeta}>
+                    {item.goldCost} G · {item.createdAt.slice(0, 10)}
+                  </Text>
                 </View>
                 <Text
                   style={[
@@ -120,6 +150,18 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 28,
     fontWeight: '800',
+  },
+  pendingHint: {
+    color: SystemColors.gold,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  affordHint: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    lineHeight: 16,
   },
   section: {
     color: SystemColors.textMuted,

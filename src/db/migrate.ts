@@ -10,10 +10,113 @@ import {
   type QuestInstanceDedupeRow,
 } from '@/db/quest-instance-dedupe';
 
-const DATABASE_VERSION = 6;
+const DATABASE_VERSION = 8;
+
+/** Fallback when a legacy reward_request has no matching reward row. */
+export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
+export const MISSING_REWARD_GOLD_FALLBACK = 0;
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+/** Idempotent Phase 2 schema repair (rollover cursor + daily outcomes). */
+export async function ensurePhase2Schema(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
+  // Fresh DB before v0 seed has no settings table yet — nothing to repair.
+  if (columns.length === 0) {
+    return;
+  }
+
+  const hasLastRolloverDate = columns.some((column) => column.name === 'last_rollover_date');
+
+  if (!hasLastRolloverDate) {
+    // Keep DDL outside nested transactions — web/wa-sqlite can fail to persist
+    // ALTER TABLE when nested inside withTransactionAsync.
+    await db.execAsync(`ALTER TABLE settings ADD COLUMN last_rollover_date TEXT`);
+  }
+
+  await db.execAsync(`
+CREATE TABLE IF NOT EXISTS daily_outcome (
+  date TEXT PRIMARY KEY NOT NULL,
+  outcome TEXT NOT NULL,
+  shield_applied INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+`);
+}
+
+export async function hasPhase2Schema(db: SQLiteDatabase): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
+  if (columns.length === 0) {
+    return false;
+  }
+  return columns.some((column) => column.name === 'last_rollover_date');
+}
+
+/**
+ * Idempotent Phase 3 schema repair for reward_request snapshots.
+ * Adds gold_cost / reward_title / resolved_at when missing, then backfills.
+ *
+ * Orphaned requests (reward row deleted): gold_cost → 0, title → '[Missing reward]'.
+ * Statuses and request rows are never deleted or rewritten beyond snapshot fill.
+ */
+export async function ensurePhase3Schema(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(reward_request)`);
+  // Fresh DB before v0 seed has no reward_request yet — nothing to repair.
+  if (columns.length === 0) {
+    return;
+  }
+
+  const names = new Set(columns.map((column) => column.name));
+
+  // Keep DDL outside nested transactions — web/wa-sqlite can fail to persist
+  // ALTER TABLE when nested inside withTransactionAsync.
+  if (!names.has('gold_cost')) {
+    await db.execAsync(`ALTER TABLE reward_request ADD COLUMN gold_cost INTEGER`);
+  }
+  if (!names.has('reward_title')) {
+    await db.execAsync(`ALTER TABLE reward_request ADD COLUMN reward_title TEXT`);
+  }
+  if (!names.has('resolved_at')) {
+    await db.execAsync(`ALTER TABLE reward_request ADD COLUMN resolved_at TEXT`);
+  }
+
+  // Backfill snapshots from the live reward catalogue where still null.
+  await db.execAsync(`
+UPDATE reward_request
+SET
+  gold_cost = (
+    SELECT r.gold_cost FROM reward r WHERE r.id = reward_request.reward_id
+  ),
+  reward_title = (
+    SELECT r.title FROM reward r WHERE r.id = reward_request.reward_id
+  )
+WHERE gold_cost IS NULL OR reward_title IS NULL;
+`);
+
+  // Legacy orphans: reward row gone — safe fixed fallbacks (documented constants).
+  await db.runAsync(
+    `UPDATE reward_request
+     SET gold_cost = ?
+     WHERE gold_cost IS NULL`,
+    MISSING_REWARD_GOLD_FALLBACK
+  );
+  await db.runAsync(
+    `UPDATE reward_request
+     SET reward_title = ?
+     WHERE reward_title IS NULL OR TRIM(reward_title) = ''`,
+    MISSING_REWARD_TITLE_FALLBACK
+  );
+}
+
+export async function hasPhase3Schema(db: SQLiteDatabase): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(reward_request)`);
+  if (columns.length === 0) {
+    return false;
+  }
+  const names = new Set(columns.map((column) => column.name));
+  return names.has('gold_cost') && names.has('reward_title') && names.has('resolved_at');
 }
 
 function daysAgoIsoDate(days: number): string {
@@ -34,10 +137,7 @@ export async function migrateDb(db: SQLiteDatabase): Promise<void> {
   const result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   let currentDbVersion = result?.user_version ?? 0;
 
-  if (currentDbVersion >= DATABASE_VERSION) {
-    return;
-  }
-
+  if (currentDbVersion < DATABASE_VERSION) {
   if (currentDbVersion === 0) {
     await db.execAsync(`
 PRAGMA journal_mode = 'wal';
@@ -114,6 +214,9 @@ CREATE TABLE reward_request (
   reward_id INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'requested',
   created_at TEXT NOT NULL,
+  gold_cost INTEGER NOT NULL,
+  reward_title TEXT NOT NULL,
+  resolved_at TEXT,
   FOREIGN KEY (reward_id) REFERENCES reward(id)
 );
 
@@ -435,27 +538,46 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     // Phase 2: rollover cursor + durable daily outcomes for streak recalculation.
     // Legacy rest_day was seeded as 0 (unused). ISO weekdays are 1–7 (Mon–Sun);
     // normalize invalid values to Sunday (7), the product default.
-    await db.withTransactionAsync(async () => {
-      await db.execAsync(`
-ALTER TABLE settings ADD COLUMN last_rollover_date TEXT;
-
-CREATE TABLE daily_outcome (
-  date TEXT PRIMARY KEY NOT NULL,
-  outcome TEXT NOT NULL,
-  shield_applied INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL
-);
-`);
-
-      await db.runAsync(
-        `UPDATE settings
-         SET rest_day = 7
-         WHERE rest_day < 1 OR rest_day > 7`
-      );
-    });
+    await ensurePhase2Schema(db);
+    await db.runAsync(
+      `UPDATE settings
+       SET rest_day = 7
+       WHERE rest_day < 1 OR rest_day > 7`
+    );
 
     currentDbVersion = 6;
   }
 
-  await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
+  if (currentDbVersion === 6) {
+    // Repair DBs that jumped to user_version 6 without applying Phase 2 DDL
+    // (e.g. DATABASE_VERSION was bumped before migration steps landed).
+    await ensurePhase2Schema(db);
+    await db.runAsync(
+      `UPDATE settings
+       SET rest_day = 7
+       WHERE rest_day < 1 OR rest_day > 7`
+    );
+
+    currentDbVersion = 7;
+  }
+
+  if (currentDbVersion === 7) {
+    // Phase 3: snapshot gold_cost + reward_title on reward_request; resolved_at.
+    await ensurePhase3Schema(db);
+    currentDbVersion = 8;
+  }
+
+  if (currentDbVersion !== DATABASE_VERSION) {
+    throw new Error(
+      `DB migration incomplete: reached version ${currentDbVersion}, expected ${DATABASE_VERSION}`
+    );
+  }
+
+  // Always persist the version we actually reached — never jump ahead of applied steps.
+  await db.execAsync(`PRAGMA user_version = ${currentDbVersion}`);
+  }
+
+  // Always re-check — catches version jumps / web VFS DDL that did not persist.
+  await ensurePhase2Schema(db);
+  await ensurePhase3Schema(db);
 }

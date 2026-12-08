@@ -91,3 +91,73 @@ export type PendingQuestApproval = {
   gold: number;
   category: string;
 };
+
+export type RewardEngineErrorCode =
+  | 'reward_not_found'
+  | 'reward_inactive'
+  | 'invalid_reward_price'
+  | 'invalid_reward_title'
+  | 'request_not_found'
+  | 'request_in_progress'
+  | 'resolution_not_allowed'
+  | 'resolution_in_progress'
+  | 'insufficient_gold'
+  | 'hunter_not_found'
+  | 'deduct_failed';
+
+export type RewardEngineError = {
+  ok: false;
+  code: RewardEngineErrorCode;
+  message: string;
+};
+
+export type RequestRewardSuccess = {
+  ok: true;
+  kind: 'requested';
+  requestId: number;
+  rewardId: number;
+  rewardTitle: string;
+  goldCost: number;
+};
+
+export type RequestRewardResult = RequestRewardSuccess | RewardEngineError;
+
+export type ApproveRewardSuccess = {
+  ok: true;
+  kind: 'approved';
+  requestId: number;
+  goldCost: number;
+  goldBefore: number;
+  goldAfter: number;
+};
+
+export type RejectRewardSuccess = {
+  ok: true;
+  kind: 'rejected';
+  requestId: number;
+};
+
+export type ResolveRewardResult =
+  | ApproveRewardSuccess
+  | RejectRewardSuccess
+  | RewardEngineError;
+
+export type CreateRewardSuccess = {
+  ok: true;
+  kind: 'created';
+  rewardId: number;
+  title: string;
+  goldCost: number;
+};
+
+export type UpdateRewardSuccess = {
+  ok: true;
+  kind: 'updated';
+  rewardId: number;
+  title: string;
+  goldCost: number;
+  active: boolean;
+};
+
+export type CreateRewardResult = CreateRewardSuccess | RewardEngineError;
+export type UpdateRewardResult = UpdateRewardSuccess | RewardEngineError;

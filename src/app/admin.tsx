@@ -14,7 +14,7 @@ import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { ISO_WEEKDAYS } from '@/constants/weekdays';
 import { useAdmin } from '@/hooks/use-admin';
 import { useResponsive } from '@/hooks/use-responsive';
-import type { AdminPanel } from '@/types/hunter';
+import type { AdminPanel, Reward } from '@/types/hunter';
 
 const PANELS: { key: AdminPanel; label: string; short: string }[] = [
   { key: 'overview', label: 'OVERVIEW', short: 'HOME' },
@@ -36,10 +36,14 @@ export default function AdminScreen() {
     restDay,
     shields,
     failedDates,
+    hunterGold,
     loading,
+    rewardActionError,
     unlock,
     lock,
     toggleReward,
+    addReward,
+    editReward,
     resolveRequest,
     resolveQuestApproval,
     saveRestDay,
@@ -48,6 +52,23 @@ export default function AdminScreen() {
   const { isPhone } = useResponsive();
   const [pin, setPin] = useState('');
   const [panel, setPanel] = useState<AdminPanel>('overview');
+  const [newTitle, setNewTitle] = useState('');
+  const [newCost, setNewCost] = useState('40');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCost, setEditCost] = useState('');
+
+  const startEdit = (reward: Reward) => {
+    setEditingId(reward.id);
+    setEditTitle(reward.title);
+    setEditCost(String(reward.goldCost));
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditTitle('');
+    setEditCost('');
+  };
 
   return (
     <ScreenScaffold>
@@ -86,6 +107,11 @@ export default function AdminScreen() {
             </Pressable>
           </View>
 
+          <View style={styles.goldBanner}>
+            <Text style={styles.goldBannerLabel}>HUNTER GOLD</Text>
+            <Text style={styles.goldBannerValue}>{hunterGold} G</Text>
+          </View>
+
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -105,6 +131,10 @@ export default function AdminScreen() {
 
           {loading && <ActivityIndicator color={SystemColors.glow} />}
 
+          {rewardActionError ? (
+            <Text style={styles.errorMsg}>[ REWARD ] {rewardActionError}</Text>
+          ) : null}
+
           {!loading && panel === 'overview' && overview && (
             <View style={styles.grid}>
               <OverviewCard label="PENDING APPROVALS" value={String(overview.pendingApprovals)} />
@@ -114,6 +144,7 @@ export default function AdminScreen() {
                 label="WEEK COMPLETION"
                 value={`${overview.weeklyCompletionRate}%`}
               />
+              <OverviewCard label="HUNTER GOLD" value={String(overview.hunterGold)} />
             </View>
           )}
 
@@ -137,19 +168,104 @@ export default function AdminScreen() {
 
           {!loading && panel === 'rewards' && (
             <View style={styles.list}>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Create reward</Text>
+                <Text style={styles.cardDesc}>
+                  Title and positive Gold cost. Existing requests keep their snapshotted price.
+                </Text>
+                <TextInput
+                  value={newTitle}
+                  onChangeText={setNewTitle}
+                  placeholder="Reward title"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={newCost}
+                  onChangeText={setNewCost}
+                  keyboardType="number-pad"
+                  placeholder="Gold cost"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <Pressable
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    void addReward({
+                      title: newTitle,
+                      goldCost: Number(newCost),
+                    }).then((result) => {
+                      if (result.ok) {
+                        setNewTitle('');
+                        setNewCost('40');
+                      }
+                    });
+                  }}>
+                  <Text style={styles.primaryBtnText}>ADD REWARD</Text>
+                </Pressable>
+              </View>
+
               {rewards.map((reward) => (
                 <View key={reward.id} style={styles.card}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.cardTitle}>{reward.title}</Text>
-                    <Text style={styles.gold}>{reward.goldCost} G</Text>
-                  </View>
-                  <Pressable
-                    style={styles.secondaryBtn}
-                    onPress={() => toggleReward(reward.id, !reward.active)}>
-                    <Text style={styles.secondaryBtnText}>
-                      {reward.active ? 'DISABLE' : 'ENABLE'}
-                    </Text>
-                  </Pressable>
+                  {editingId === reward.id ? (
+                    <>
+                      <TextInput
+                        value={editTitle}
+                        onChangeText={setEditTitle}
+                        style={styles.fieldInput}
+                      />
+                      <TextInput
+                        value={editCost}
+                        onChangeText={setEditCost}
+                        keyboardType="number-pad"
+                        style={styles.fieldInput}
+                      />
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => {
+                            void editReward(reward.id, {
+                              title: editTitle,
+                              goldCost: Number(editCost),
+                              active: reward.active,
+                            }).then((result) => {
+                              if (result.ok) {
+                                cancelEdit();
+                              }
+                            });
+                          }}>
+                          <Text style={styles.primaryBtnText}>SAVE</Text>
+                        </Pressable>
+                        <Pressable style={styles.rejectBtn} onPress={cancelEdit}>
+                          <Text style={styles.rejectText}>CANCEL</Text>
+                        </Pressable>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{reward.title}</Text>
+                        <Text style={styles.gold}>{reward.goldCost} G</Text>
+                      </View>
+                      <Text style={styles.cardMeta}>
+                        {reward.active ? 'ACTIVE' : 'INACTIVE'}
+                      </Text>
+                      <View style={styles.rowGap}>
+                        <Pressable style={styles.secondaryBtn} onPress={() => startEdit(reward)}>
+                          <Text style={styles.secondaryBtnText}>EDIT</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.secondaryBtn}
+                          onPress={() => {
+                            void toggleReward(reward.id, !reward.active);
+                          }}>
+                          <Text style={styles.secondaryBtnText}>
+                            {reward.active ? 'DISABLE' : 'ENABLE'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </>
+                  )}
                 </View>
               ))}
             </View>
@@ -157,6 +273,14 @@ export default function AdminScreen() {
 
           {!loading && panel === 'approvals' && (
             <View style={styles.list}>
+              {rewardActionError ? (
+                <Text style={styles.errorMsg}>[ REWARD ] {rewardActionError}</Text>
+              ) : null}
+              <Text style={styles.note}>
+                Hunter Gold: {hunterGold} G. Reward approvals spend snapshotted cost only when
+                balance is enough.
+              </Text>
+
               <Text style={styles.note}>Quest proof approvals</Text>
               {questApprovals.length === 0 ? (
                 <Text style={styles.hint}>[ No quests awaiting approval ]</Text>
@@ -174,12 +298,16 @@ export default function AdminScreen() {
                     <View style={styles.rowGap}>
                       <Pressable
                         style={styles.approveBtn}
-                        onPress={() => resolveQuestApproval(item.id, 'approved')}>
+                        onPress={() => {
+                          void resolveQuestApproval(item.id, 'approved');
+                        }}>
                         <Text style={styles.primaryBtnText}>APPROVE</Text>
                       </Pressable>
                       <Pressable
                         style={styles.rejectBtn}
-                        onPress={() => resolveQuestApproval(item.id, 'rejected')}>
+                        onPress={() => {
+                          void resolveQuestApproval(item.id, 'rejected');
+                        }}>
                         <Text style={styles.rejectText}>REJECT</Text>
                       </Pressable>
                     </View>
@@ -197,17 +325,27 @@ export default function AdminScreen() {
                     <View key={`reward-${item.id}`} style={styles.card}>
                       <Text style={styles.cardTitle}>{item.rewardTitle}</Text>
                       <Text style={styles.cardMeta}>
-                        {item.goldCost} G · {item.createdAt.slice(0, 10)}
+                        {item.goldCost} G (snapshot) · {item.createdAt.slice(0, 10)}
                       </Text>
+                      {hunterGold < item.goldCost ? (
+                        <Text style={styles.warnMsg}>
+                          Insufficient Gold ({hunterGold} / {item.goldCost}) — approval will be
+                          refused
+                        </Text>
+                      ) : null}
                       <View style={styles.rowGap}>
                         <Pressable
                           style={styles.approveBtn}
-                          onPress={() => resolveRequest(item.id, 'approved')}>
+                          onPress={() => {
+                            void resolveRequest(item.id, 'approved');
+                          }}>
                           <Text style={styles.primaryBtnText}>APPROVE</Text>
                         </Pressable>
                         <Pressable
                           style={styles.rejectBtn}
-                          onPress={() => resolveRequest(item.id, 'rejected')}>
+                          onPress={() => {
+                            void resolveRequest(item.id, 'rejected');
+                          }}>
                           <Text style={styles.rejectText}>REJECT</Text>
                         </Pressable>
                       </View>
@@ -325,6 +463,41 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     backgroundColor: SystemColors.panelElevated,
   },
+  fieldInput: {
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+    borderRadius: 10,
+    minHeight: 44,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    color: SystemColors.text,
+    fontFamily: Fonts.mono,
+    fontSize: 14,
+    backgroundColor: SystemColors.panelElevated,
+  },
+  goldBanner: {
+    backgroundColor: SystemColors.panel,
+    borderWidth: 1,
+    borderColor: SystemColors.gold,
+    borderRadius: 10,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  goldBannerLabel: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
+  goldBannerValue: {
+    color: SystemColors.gold,
+    fontFamily: Fonts.mono,
+    fontSize: 16,
+    fontWeight: '800',
+  },
   primaryBtn: {
     backgroundColor: SystemColors.glow,
     borderRadius: 10,
@@ -375,6 +548,7 @@ const styles = StyleSheet.create({
   },
   hint: { color: SystemColors.textMuted, fontFamily: Fonts.mono, fontSize: 11 },
   errorMsg: { color: SystemColors.danger, fontFamily: Fonts.mono, fontSize: 12 },
+  warnMsg: { color: SystemColors.danger, fontFamily: Fonts.mono, fontSize: 11, lineHeight: 16 },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   unlocked: {
     color: SystemColors.success,
