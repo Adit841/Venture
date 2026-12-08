@@ -5,12 +5,13 @@ import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { BossLogRow } from '@/components/quests/boss-log-row';
 import { LogSegmentedTabs } from '@/components/quests/log-segmented-tabs';
 import { QuestLogRow } from '@/components/quests/quest-log-row';
+import { SpecialLogRow } from '@/components/quests/special-log-row';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useQuestLog } from '@/hooks/use-quest-log';
 import type { QuestLogTab } from '@/types/hunter';
 
 export default function QuestLogScreen() {
-  const { entries, bosses, loading, error } = useQuestLog();
+  const { entries, bosses, specialAttempts, loading, error } = useQuestLog();
   const [tab, setTab] = useState<QuestLogTab>('daily');
 
   const dailyEntries = useMemo(
@@ -59,9 +60,14 @@ export default function QuestLogScreen() {
       )}
 
       {!loading && !error && tab === 'special' && (
-        <View style={styles.centerBox}>
-          <Text style={styles.empty}>[ Special quests unlock later ]</Text>
-          <Text style={styles.systemMsg}>UI shell ready. Content comes in a future chunk.</Text>
+        <View style={styles.list}>
+          {specialAttempts.length === 0 ? (
+            <Text style={styles.empty}>[ No special quest history ]</Text>
+          ) : (
+            specialAttempts.map((attempt) => (
+              <SpecialLogRow key={attempt.id} attempt={attempt} />
+            ))
+          )}
         </View>
       )}
     </ScreenScaffold>

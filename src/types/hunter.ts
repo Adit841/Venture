@@ -162,14 +162,154 @@ export type QuestLogEntry = DailyQuest & {
   completedAt: string | null;
 };
 
+/** Stored row status for weekly_boss instances. */
+export type WeeklyBossStatus =
+  | QuestStatus
+  | 'defeated'
+  | 'active'
+  | 'expired';
+
+/** Derived lifecycle for hunter UI (not always equal to stored status). */
+export type BossLifecycleState =
+  | 'upcoming'
+  | 'active'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'expired';
+
+export type BossObjectiveType = 'quest_template' | 'benchmark' | 'custom';
+
+export type BossObjectiveStatus =
+  | 'pending'
+  | 'completed'
+  | 'awaiting_approval'
+  | 'approved';
+
+export type BossObjective = {
+  id: number;
+  bossConfigId: number;
+  sortOrder: number;
+  title: string;
+  description: string;
+  objectiveType: BossObjectiveType;
+  questTemplateId: number | null;
+  benchmarkValue: number | null;
+  benchmarkUnit: string;
+  targetCount: number;
+};
+
+export type BossConfig = {
+  id: number;
+  weekStart: string;
+  title: string;
+  description: string;
+  icon: string | null;
+  startDate: string;
+  endDate: string;
+  xp: number;
+  gold: number;
+  statRewards: string;
+  requiresApproval: boolean;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  objectives: BossObjective[];
+};
+
+export type BossObjectiveProgress = {
+  id: number;
+  bossId: number;
+  objectiveId: number | null;
+  sortOrder: number;
+  title: string;
+  description: string;
+  objectiveType: BossObjectiveType;
+  questTemplateId: number | null;
+  benchmarkValue: number | null;
+  benchmarkUnit: string;
+  targetCount: number;
+  status: BossObjectiveStatus;
+  progressValue: number;
+  proofUri: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  rejectionReason: string | null;
+};
+
 export type WeeklyBoss = {
   id: number;
   weekStart: string;
   title: string;
+  description: string;
+  icon: string | null;
   target: number;
   xp: number;
   gold: number;
-  status: QuestStatus | 'defeated';
+  statRewards: string;
+  startDate: string;
+  endDate: string;
+  requiresApproval: boolean;
+  status: WeeklyBossStatus;
+  rewardsClaimed: boolean;
+  completedAt: string | null;
+  proofUri: string | null;
+  submittedAt: string | null;
+  rejectionReason: string | null;
+  bossConfigId: number | null;
+  /** Derived from local today vs dates/status. */
+  lifecycle: BossLifecycleState;
+  objectivesCompleted: number;
+  objectivesTotal: number;
+  progressPercent: number;
+  objectives: BossObjectiveProgress[];
+};
+
+export type SpecialQuestAvailability = 'one_time' | 'limited';
+
+export type SpecialQuestUiState = 'active' | 'completed' | 'expired' | 'inactive';
+
+export type SpecialQuestAttemptStatus =
+  | 'pending'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'approved';
+
+export type SpecialQuest = {
+  id: number;
+  title: string;
+  description: string;
+  startDate: string | null;
+  endDate: string | null;
+  xp: number;
+  gold: number;
+  statRewards: string;
+  proofType: ProofType;
+  requiresApproval: boolean;
+  maxCompletions: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  completionCount: number;
+  uiState: SpecialQuestUiState;
+};
+
+export type SpecialQuestAttempt = {
+  id: number;
+  specialQuestId: number;
+  title: string;
+  description: string;
+  xp: number;
+  gold: number;
+  statRewards: string;
+  proofType: ProofType;
+  requiresApproval: boolean;
+  status: SpecialQuestAttemptStatus;
+  proofUri: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  rejectionReason: string | null;
+  rewardsClaimed: boolean;
+  createdAt: string;
 };
 
 export type QuestLogTab = 'daily' | 'boss' | 'special';
@@ -222,6 +362,8 @@ export type ProgressSnapshot = {
 export type AdminPanel =
   | 'overview'
   | 'quests'
+  | 'bosses'
+  | 'special'
   | 'rewards'
   | 'approvals'
   | 'ranks'

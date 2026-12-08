@@ -10,8 +10,9 @@ import {
   planQuestInstanceDedupe,
   type QuestInstanceDedupeRow,
 } from '@/db/quest-instance-dedupe';
+import { addLocalDays } from '@/utils/local-date';
 
-const DATABASE_VERSION = 11;
+const DATABASE_VERSION = 12;
 
 /** Fallback when a legacy reward_request has no matching reward row. */
 export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
@@ -241,6 +242,205 @@ export async function hasPhase5Schema(db: SQLiteDatabase): Promise<boolean> {
     `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rank_advancement'`
   );
   return Boolean(req && trial && adv);
+}
+
+/**
+ * Idempotent Phase 6 schema: weekly boss config/objectives/progress + special quests.
+ * Extends existing weekly_boss rows; never deletes historical boss data.
+ */
+export async function ensurePhase6Schema(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+CREATE TABLE IF NOT EXISTS boss_config (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  week_start TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  icon TEXT,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  xp INTEGER NOT NULL,
+  gold INTEGER NOT NULL,
+  stat_rewards TEXT NOT NULL DEFAULT '{}',
+  requires_approval INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS boss_objective (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  boss_config_id INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  objective_type TEXT NOT NULL,
+  quest_template_id INTEGER,
+  benchmark_value REAL,
+  benchmark_unit TEXT NOT NULL DEFAULT '',
+  target_count INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (boss_config_id) REFERENCES boss_config(id),
+  FOREIGN KEY (quest_template_id) REFERENCES quest_template(id)
+);
+
+CREATE TABLE IF NOT EXISTS boss_objective_progress (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  boss_id INTEGER NOT NULL,
+  objective_id INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  objective_type TEXT NOT NULL,
+  quest_template_id INTEGER,
+  benchmark_value REAL,
+  benchmark_unit TEXT NOT NULL DEFAULT '',
+  target_count INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'pending',
+  progress_value REAL NOT NULL DEFAULT 0,
+  proof_uri TEXT,
+  submitted_at TEXT,
+  completed_at TEXT,
+  rejection_reason TEXT,
+  FOREIGN KEY (boss_id) REFERENCES weekly_boss(id)
+);
+
+CREATE TABLE IF NOT EXISTS special_quest (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  start_date TEXT,
+  end_date TEXT,
+  xp INTEGER NOT NULL,
+  gold INTEGER NOT NULL,
+  stat_rewards TEXT NOT NULL DEFAULT '{}',
+  proof_type TEXT NOT NULL DEFAULT 'none',
+  requires_approval INTEGER NOT NULL DEFAULT 0,
+  max_completions INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS special_quest_attempt (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  special_quest_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  xp INTEGER NOT NULL,
+  gold INTEGER NOT NULL,
+  stat_rewards TEXT NOT NULL DEFAULT '{}',
+  proof_type TEXT NOT NULL DEFAULT 'none',
+  requires_approval INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  proof_uri TEXT,
+  submitted_at TEXT,
+  completed_at TEXT,
+  rejection_reason TEXT,
+  rewards_claimed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (special_quest_id) REFERENCES special_quest(id)
+);
+`);
+
+  await db.execAsync(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_boss_config_week_start
+  ON boss_config(week_start);
+`);
+
+  // Additive columns on legacy weekly_boss (keep DDL outside nested transactions).
+  const bossColumns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(weekly_boss)`);
+  if (bossColumns.length > 0) {
+    const names = new Set(bossColumns.map((column) => column.name));
+    const addColumn = async (name: string, ddl: string) => {
+      if (!names.has(name)) {
+        await db.execAsync(`ALTER TABLE weekly_boss ADD COLUMN ${ddl}`);
+        names.add(name);
+      }
+    };
+
+    await addColumn('description', `description TEXT NOT NULL DEFAULT ''`);
+    await addColumn('icon', `icon TEXT`);
+    await addColumn('start_date', `start_date TEXT`);
+    await addColumn('end_date', `end_date TEXT`);
+    await addColumn('stat_rewards', `stat_rewards TEXT NOT NULL DEFAULT '{}'`);
+    await addColumn('requires_approval', `requires_approval INTEGER NOT NULL DEFAULT 0`);
+    await addColumn('proof_uri', `proof_uri TEXT`);
+    await addColumn('submitted_at', `submitted_at TEXT`);
+    await addColumn('rejection_reason', `rejection_reason TEXT`);
+    await addColumn('rewards_claimed', `rewards_claimed INTEGER NOT NULL DEFAULT 0`);
+    await addColumn('completed_at', `completed_at TEXT`);
+    await addColumn('boss_config_id', `boss_config_id INTEGER`);
+
+    // Backfill local week window for legacy rows that only had week_start.
+    const legacy = await db.getAllAsync<{ id: number; week_start: string; start_date: string | null; end_date: string | null }>(
+      `SELECT id, week_start, start_date, end_date FROM weekly_boss`
+    );
+    for (const row of legacy) {
+      const start = row.start_date && row.start_date.length > 0 ? row.start_date : row.week_start;
+      const end =
+        row.end_date && row.end_date.length > 0 ? row.end_date : addLocalDays(row.week_start, 6);
+      if (row.start_date !== start || row.end_date !== end) {
+        await db.runAsync(
+          `UPDATE weekly_boss SET start_date = ?, end_date = ? WHERE id = ?`,
+          start,
+          end,
+          row.id
+        );
+      }
+    }
+
+    // Deduplicate week_start before unique index.
+    // Prefer the rewarded/completed row so earned rewards and history are not dropped.
+    const weekGroups = await db.getAllAsync<{ week_start: string; cnt: number }>(
+      `SELECT week_start, COUNT(*) AS cnt FROM weekly_boss GROUP BY week_start HAVING COUNT(*) > 1`
+    );
+    for (const group of weekGroups) {
+      const rows = await db.getAllAsync<{
+        id: number;
+        status: string;
+        rewards_claimed: number | null;
+      }>(
+        `SELECT id, status, rewards_claimed FROM weekly_boss WHERE week_start = ? ORDER BY id DESC`,
+        group.week_start
+      );
+      const keep =
+        rows.find((row) => (row.rewards_claimed ?? 0) === 1) ??
+        rows.find((row) =>
+          row.status === 'completed' ||
+          row.status === 'approved' ||
+          row.status === 'defeated' ||
+          row.status === 'awaiting_approval'
+        ) ??
+        rows[0];
+      if (!keep) {
+        continue;
+      }
+      for (const dup of rows) {
+        if (dup.id === keep.id) {
+          continue;
+        }
+        await db.runAsync(`DELETE FROM boss_objective_progress WHERE boss_id = ?`, dup.id);
+        await db.runAsync(`DELETE FROM weekly_boss WHERE id = ?`, dup.id);
+      }
+    }
+
+    await db.execAsync(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_weekly_boss_week_start
+  ON weekly_boss(week_start);
+`);
+  }
+}
+
+export async function hasPhase6Schema(db: SQLiteDatabase): Promise<boolean> {
+  const config = await db.getFirstAsync<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'boss_config'`
+  );
+  const special = await db.getFirstAsync<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'special_quest'`
+  );
+  const progress = await db.getFirstAsync<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'boss_objective_progress'`
+  );
+  return Boolean(config && special && progress);
 }
 
 /** Seed default rank ladder rows once (idempotent by to_rank). */
@@ -816,6 +1016,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     currentDbVersion = 11;
   }
 
+  if (currentDbVersion === 11) {
+    // Phase 6: weekly boss config/objectives + special quests.
+    await ensurePhase6Schema(db);
+    currentDbVersion = 12;
+  }
+
   if (currentDbVersion !== DATABASE_VERSION) {
     throw new Error(
       `DB migration incomplete: reached version ${currentDbVersion}, expected ${DATABASE_VERSION}`
@@ -833,4 +1039,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   await ensureProofQuestTemplates(db);
   await ensurePhase5Schema(db);
   await ensureRankRequirementSeeds(db);
+  await ensurePhase6Schema(db);
 }

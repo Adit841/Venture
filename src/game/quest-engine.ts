@@ -134,14 +134,18 @@ function validateQuestPayout(
   };
 }
 
-type AwardResult =
+export type AwardQuestRewardsResult =
   | { ok: true; rewards: QuestRewardsAwarded }
   | QuestEngineError;
 
-async function awardRewards(
+/**
+ * Shared XP / Gold / stat payout writer used by daily quests, bosses, and specials.
+ * Callers must already hold a transaction and have conditionally claimed the payout.
+ */
+export async function awardQuestRewards(
   db: SQLiteDatabase,
   payout: ValidatedPayout
-): Promise<AwardResult> {
+): Promise<AwardQuestRewardsResult> {
   const hunter = await db.getFirstAsync<HunterWorkRow>(
     'SELECT level, xp, gold FROM hunter WHERE id = 1'
   );
@@ -310,7 +314,7 @@ export async function completeQuest(
         return;
       }
 
-      const awarded = await awardRewards(txn, validated.payout);
+      const awarded = await awardQuestRewards(txn, validated.payout);
       if (!awarded.ok) {
         throw new QuestEngineRollbackError(awarded);
       }
@@ -384,7 +388,7 @@ export async function approveQuest(
         return;
       }
 
-      const awarded = await awardRewards(txn, validated.payout);
+      const awarded = await awardQuestRewards(txn, validated.payout);
       if (!awarded.ok) {
         throw new QuestEngineRollbackError(awarded);
       }

@@ -54,7 +54,8 @@
     "verify:daily-rollover": "bun scripts/verify-daily-rollover.ts",
     "verify:reward-engine": "bun scripts/verify-reward-engine.ts",
     "verify:proof-submission": "bun scripts/verify-proof-submission.ts",
-    "verify:rank-progression": "bun scripts/verify-rank-progression.ts"
+    "verify:rank-progression": "bun scripts/verify-rank-progression.ts",
+    "verify:boss-special-quests": "bun scripts/verify-boss-special-quests.ts"
   },
   "private": true
 }

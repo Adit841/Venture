@@ -1,12 +1,26 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
+import { BossCard } from '@/components/quests/boss-card';
 import { QuestCard } from '@/components/quests/quest-card';
+import { SpecialQuestCard } from '@/components/quests/special-quest-card';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
-import { useTodayQuests } from '@/hooks/use-today-quests';
+import { useQuestBoard } from '@/hooks/use-quest-board';
 
 export default function QuestsScreen() {
-  const { quests, loading, error, completeQuest, completedCount, totalCount } = useTodayQuests();
+  const {
+    quests,
+    boss,
+    specials,
+    loading,
+    error,
+    completeQuest,
+    completeObjective,
+    completeSpecial,
+    openAttemptFor,
+    completedCount,
+    totalCount,
+  } = useQuestBoard();
 
   return (
     <ScreenScaffold>
@@ -43,6 +57,27 @@ export default function QuestsScreen() {
         </View>
       )}
 
+      {!loading && !error && boss ? (
+        <>
+          <Text style={styles.sectionHeading}>[ WEEKLY BOSS ]</Text>
+          <BossCard boss={boss} onCompleteObjective={completeObjective} />
+        </>
+      ) : null}
+
+      {!loading && !error && specials.length > 0 ? (
+        <>
+          <Text style={styles.sectionHeading}>[ SPECIAL QUESTS ]</Text>
+          {specials.map((quest) => (
+            <SpecialQuestCard
+              key={quest.id}
+              quest={quest}
+              openAttempt={openAttemptFor(quest.id)}
+              onStartAndComplete={completeSpecial}
+            />
+          ))}
+        </>
+      ) : null}
+
       {!loading && !error && quests.length === 0 && (
         <View style={styles.centerBox}>
           <Text style={styles.systemMsg}>[ No daily quests scheduled ]</Text>
@@ -65,6 +100,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 2,
+  },
+  sectionHeading: {
+    color: SystemColors.glow,
+    fontFamily: Fonts.mono,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    marginTop: Spacing.two,
   },
   subheading: {
     color: SystemColors.textSecondary,

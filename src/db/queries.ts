@@ -3,12 +3,18 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { xpRequiredForLevel } from '@/constants/game';
 import { ensureTodayQuests } from '@/db/ensure-today-quests';
 import {
+  ensureWeeklyBossState,
+  getPendingBossApprovals,
+  listWeeklyBossHistory,
+} from '@/game/boss-engine';
+import {
   applyShieldToFailedDate,
   ensureDailyRollover,
   getRestDaySetting,
   setRestDaySetting,
 } from '@/game/daily-rollover-engine';
 import { getRankProgressSnapshot } from '@/game/rank-engine';
+import { getPendingSpecialQuestApprovals } from '@/game/special-quest-engine';
 import type {
   DailyQuest,
   Hunter,
@@ -27,7 +33,7 @@ import type {
   StatusSnapshot,
   WeeklyBoss,
 } from '@/types/hunter';
-import { getLocalDateString } from '@/utils/local-date';
+import { getLocalDateString, startOfLocalWeek } from '@/utils/local-date';
 
 type HunterRow = {
   id: number;
@@ -123,6 +129,7 @@ export async function getStatusSnapshot(db: SQLiteDatabase): Promise<StatusSnaps
 
   await ensureDailyRollover(db);
   await ensureTodayQuests(db);
+  await ensureWeeklyBossState(db);
 
   const date = getLocalDateString();
   const counts = await db.getFirstAsync<{ total: number; completed: number }>(
@@ -178,6 +185,7 @@ export async function getStatusSnapshot(db: SQLiteDatabase): Promise<StatusSnaps
 export async function getTodayQuests(db: SQLiteDatabase): Promise<DailyQuest[]> {
   await ensureDailyRollover(db);
   await ensureTodayQuests(db);
+  await ensureWeeklyBossState(db);
 
   const date = getLocalDateString();
   const rows = await db.getAllAsync<DailyQuestRow>(
@@ -265,31 +273,13 @@ type QuestLogRow = DailyQuestRow & {
   completed_at: string | null;
 };
 
-type WeeklyBossRow = {
-  id: number;
-  week_start: string;
-  title: string;
-  target: number;
-  xp: number;
-  gold: number;
-  status: WeeklyBoss['status'];
-};
-
 function daysAgoIsoDate(days: number): string {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() - days);
   return date.toISOString().slice(0, 10);
 }
 
-function startOfWeekIsoDate(): string {
-  const date = new Date();
-  const day = date.getUTCDay();
-  const diff = day === 0 ? 6 : day - 1;
-  date.setUTCDate(date.getUTCDate() - diff);
-  return date.toISOString().slice(0, 10);
-}
-
-/** UI demo seed — fills archive rows if the log is empty. */
+/** UI demo seed — fills daily archive rows if the log is empty. Bosses are admin-configured. */
 export async function ensureQuestLogDemoData(db: SQLiteDatabase): Promise<void> {
   const history = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM quest_instance
@@ -330,22 +320,6 @@ export async function ensureQuestLogDemoData(db: SQLiteDatabase): Promise<void> 
       );
     }
   }
-
-  const bosses = await db.getFirstAsync<{ total: number }>(
-    `SELECT COUNT(*) AS total FROM weekly_boss`
-  );
-
-  if ((bosses?.total ?? 0) === 0) {
-    await db.runAsync(
-      `INSERT INTO weekly_boss (week_start, title, target, xp, gold, status)
-       VALUES (?, ?, ?, ?, ?, 'pending')`,
-      startOfWeekIsoDate(),
-      "Beat yesterday's pushup record",
-      15,
-      80,
-      25
-    );
-  }
 }
 
 export async function getQuestLogEntries(db: SQLiteDatabase): Promise<QuestLogEntry[]> {
@@ -378,21 +352,8 @@ export async function getQuestLogEntries(db: SQLiteDatabase): Promise<QuestLogEn
 }
 
 export async function getWeeklyBosses(db: SQLiteDatabase): Promise<WeeklyBoss[]> {
-  const rows = await db.getAllAsync<WeeklyBossRow>(
-    `SELECT id, week_start, title, target, xp, gold, status
-     FROM weekly_boss
-     ORDER BY week_start DESC, id DESC`
-  );
-
-  return rows.map((row) => ({
-    id: row.id,
-    weekStart: row.week_start,
-    title: row.title,
-    target: row.target,
-    xp: row.xp,
-    gold: row.gold,
-    status: row.status,
-  }));
+  await ensureWeeklyBossState(db);
+  return listWeeklyBossHistory(db);
 }
 
 const PB_UNITS: Record<string, string> = {
@@ -477,7 +438,7 @@ export async function getProgressSnapshot(db: SQLiteDatabase): Promise<ProgressS
     unit: PB_UNITS[row.exercise] ?? '',
   }));
 
-  const weekStart = startOfWeekIsoDate();
+  const weekStart = startOfLocalWeek();
   const weekStats = await db.getFirstAsync<{ total: number; completed: number }>(
     `SELECT
        COUNT(*) AS total,
@@ -668,6 +629,10 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   const rankApprovals = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM rank_trial WHERE status = 'awaiting_approval'`
   );
+  const [bossApprovals, specialApprovals] = await Promise.all([
+    getPendingBossApprovals(db),
+    getPendingSpecialQuestApprovals(db),
+  ]);
   const rewards = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total FROM reward WHERE active = 1`
   );
@@ -676,7 +641,7 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
   );
   const hunterGold = await getHunterGold(db);
 
-  const weekStart = startOfWeekIsoDate();
+  const weekStart = startOfLocalWeek();
   const weekStats = await db.getFirstAsync<{ total: number; completed: number }>(
     `SELECT
        COUNT(*) AS total,
@@ -692,7 +657,9 @@ export async function getAdminOverview(db: SQLiteDatabase): Promise<{
     pendingApprovals:
       (rewardApprovals?.total ?? 0) +
       (questApprovals?.total ?? 0) +
-      (rankApprovals?.total ?? 0),
+      (rankApprovals?.total ?? 0) +
+      bossApprovals.length +
+      specialApprovals.length,
     activeRewards: rewards?.total ?? 0,
     questTemplates: templates?.total ?? 0,
     weeklyCompletionRate: total > 0 ? Math.round((completed / total) * 100) : 0,

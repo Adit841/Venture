@@ -8,23 +8,34 @@ type BossLogRowProps = {
 };
 
 export function BossLogRow({ boss }: BossLogRowProps) {
-  const cleared = boss.status === 'defeated' || boss.status === 'completed' || boss.status === 'approved';
+  const cleared = boss.lifecycle === 'completed' || boss.rewardsClaimed;
 
   return (
     <View style={[styles.row, cleared && styles.rowCleared]}>
       <View style={styles.top}>
         <Text style={styles.badge}>WEEKLY BOSS</Text>
         <Text style={[styles.status, cleared && styles.statusCleared]}>
-          {String(boss.status).toUpperCase()}
+          {boss.lifecycle === 'awaiting_approval'
+            ? 'AWAITING APPROVAL'
+            : boss.lifecycle.toUpperCase()}
         </Text>
       </View>
       <Text style={styles.title}>{boss.title}</Text>
+      {boss.description ? <Text style={styles.desc}>{boss.description}</Text> : null}
       <Text style={styles.meta}>
-        Week of {boss.weekStart} · Target {boss.target}
+        {boss.startDate} → {boss.endDate} · {boss.objectivesCompleted}/{boss.objectivesTotal}{' '}
+        objectives ({boss.progressPercent}%)
       </Text>
       <Text style={styles.reward}>
         +{boss.xp} XP · +{boss.gold} G
+        {boss.requiresApproval ? ' · Approval' : ''}
+        {boss.rewardsClaimed ? ' · Claimed' : ''}
       </Text>
+      {boss.objectives.slice(0, 3).map((objective) => (
+        <Text key={objective.id} style={styles.objectiveLine}>
+          · {objective.title} — {objective.status}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -68,6 +79,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
+  desc: {
+    color: SystemColors.textSecondary,
+    fontSize: 13,
+  },
   meta: {
     color: SystemColors.textSecondary,
     fontFamily: Fonts.mono,
@@ -78,5 +93,10 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 12,
     fontWeight: '700',
+  },
+  objectiveLine: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
   },
 });

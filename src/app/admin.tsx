@@ -15,7 +15,16 @@ import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { ISO_WEEKDAYS } from '@/constants/weekdays';
 import { useAdmin } from '@/hooks/use-admin';
 import { useResponsive } from '@/hooks/use-responsive';
-import type { AdminPanel, Rank, RankRequirement, RankTrialType, Reward } from '@/types/hunter';
+import type {
+  AdminPanel,
+  BossObjectiveType,
+  ProofType,
+  Rank,
+  RankRequirement,
+  RankTrialType,
+  Reward,
+} from '@/types/hunter';
+import { startOfLocalWeek } from '@/utils/local-date';
 
 function formatSubmittedAt(iso: string | null, questDate: string): string {
   if (!iso) {
@@ -31,6 +40,8 @@ function formatSubmittedAt(iso: string | null, questDate: string): string {
 const PANELS: { key: AdminPanel; label: string; short: string }[] = [
   { key: 'overview', label: 'OVERVIEW', short: 'HOME' },
   { key: 'quests', label: 'QUESTS', short: 'QUESTS' },
+  { key: 'bosses', label: 'BOSSES', short: 'BOSS' },
+  { key: 'special', label: 'SPECIAL', short: 'SPECIAL' },
   { key: 'rewards', label: 'REWARDS', short: 'REWARDS' },
   { key: 'approvals', label: 'APPROVALS', short: 'APPROVE' },
   { key: 'ranks', label: 'RANKS', short: 'RANKS' },
@@ -38,6 +49,8 @@ const PANELS: { key: AdminPanel; label: string; short: string }[] = [
 ];
 
 const TRIAL_TYPES: RankTrialType[] = ['reps', 'duration', 'quest', 'custom'];
+const OBJECTIVE_TYPES: BossObjectiveType[] = ['quest_template', 'benchmark', 'custom'];
+const PROOF_TYPES: ProofType[] = ['none', 'photo', 'video', 'note'];
 
 export default function AdminScreen() {
   const {
@@ -48,6 +61,12 @@ export default function AdminScreen() {
     rewards,
     requests,
     questApprovals,
+    bossApprovals,
+    specialApprovals,
+    bossConfigs,
+    bossHistory,
+    specialQuests,
+    specialAttempts,
     rankRequirements,
     rankTrials,
     rankProgress,
@@ -58,6 +77,8 @@ export default function AdminScreen() {
     loading,
     rewardActionError,
     rankActionError,
+    bossActionError,
+    specialActionError,
     unlock,
     lock,
     toggleReward,
@@ -65,6 +86,11 @@ export default function AdminScreen() {
     editReward,
     resolveRequest,
     resolveQuestApproval,
+    resolveBossApproval,
+    resolveSpecialApproval,
+    saveBossConfig,
+    saveSpecialQuest,
+    toggleSpecialQuest,
     resolveRankTrial,
     saveRankRequirement,
     saveRestDay,
@@ -82,6 +108,10 @@ export default function AdminScreen() {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectingRankTrialId, setRejectingRankTrialId] = useState<number | null>(null);
   const [rankRejectReason, setRankRejectReason] = useState('');
+  const [rejectingBossId, setRejectingBossId] = useState<number | null>(null);
+  const [bossRejectReason, setBossRejectReason] = useState('');
+  const [rejectingSpecialId, setRejectingSpecialId] = useState<number | null>(null);
+  const [specialRejectReason, setSpecialRejectReason] = useState('');
   const [editingRank, setEditingRank] = useState<Rank | null>(null);
   const [rankMinLevel, setRankMinLevel] = useState('');
   const [rankTrialType, setRankTrialType] = useState<RankTrialType>('reps');
@@ -89,6 +119,32 @@ export default function AdminScreen() {
   const [rankUnit, setRankUnit] = useState('');
   const [rankInstructions, setRankInstructions] = useState('');
   const [rankQuestTemplateId, setRankQuestTemplateId] = useState('');
+
+  const [bossTitle, setBossTitle] = useState('');
+  const [bossDescription, setBossDescription] = useState('');
+  const [bossIcon, setBossIcon] = useState('');
+  const [bossWeekStart, setBossWeekStart] = useState(startOfLocalWeek());
+  const [bossXp, setBossXp] = useState('80');
+  const [bossGold, setBossGold] = useState('25');
+  const [bossRequiresApproval, setBossRequiresApproval] = useState(false);
+  const [bossObjectiveTitle, setBossObjectiveTitle] = useState('');
+  const [bossObjectiveType, setBossObjectiveType] =
+    useState<BossObjectiveType>('custom');
+  const [bossObjectiveTemplateId, setBossObjectiveTemplateId] = useState('');
+  const [bossObjectiveBenchmark, setBossObjectiveBenchmark] = useState('');
+  const [bossObjectiveUnit, setBossObjectiveUnit] = useState('');
+  const [editingBossConfigId, setEditingBossConfigId] = useState<number | null>(null);
+
+  const [specialTitle, setSpecialTitle] = useState('');
+  const [specialDescription, setSpecialDescription] = useState('');
+  const [specialStart, setSpecialStart] = useState('');
+  const [specialEnd, setSpecialEnd] = useState('');
+  const [specialXp, setSpecialXp] = useState('40');
+  const [specialGold, setSpecialGold] = useState('10');
+  const [specialProofType, setSpecialProofType] = useState<ProofType>('none');
+  const [specialRequiresApproval, setSpecialRequiresApproval] = useState(false);
+  const [specialMaxCompletions, setSpecialMaxCompletions] = useState('1');
+  const [editingSpecialId, setEditingSpecialId] = useState<number | null>(null);
 
   const startRankEdit = (req: RankRequirement) => {
     setEditingRank(req.toRank);
@@ -193,18 +249,426 @@ export default function AdminScreen() {
           {!loading && panel === 'quests' && (
             <View style={styles.list}>
               <Text style={styles.note}>
-                Quest create/edit/delete UI shell — templates listed below.
+                Daily quest templates (read-only). Bosses and specials have their own panels.
               </Text>
               {templates.map((template) => (
                 <View key={template.id} style={styles.card}>
                   <Text style={styles.cardTitle}>{template.title}</Text>
                   <Text style={styles.cardMeta}>
                     {template.category.toUpperCase()} · {template.targetValue} {template.unit} · +
-                    {template.xp} XP
+                    {template.xp} XP · id {template.id}
                   </Text>
                   <Text style={styles.cardDesc}>{template.description}</Text>
                 </View>
               ))}
+            </View>
+          )}
+
+          {!loading && panel === 'bosses' && (
+            <View style={styles.list}>
+              {bossActionError ? (
+                <Text style={styles.errorMsg}>[ BOSS ] {bossActionError}</Text>
+              ) : null}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>
+                  {editingBossConfigId != null ? 'Edit weekly boss' : 'Create weekly boss'}
+                </Text>
+                <Text style={styles.cardDesc}>
+                  One config per local week. Objectives snapshot onto the hunter instance at
+                  materialization — later edits do not rewrite in-progress progress rows. This
+                  form configures one primary objective; the engine supports multiple if seeded
+                  elsewhere.
+                </Text>
+                <TextInput
+                  value={bossTitle}
+                  onChangeText={setBossTitle}
+                  placeholder="Boss title"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={bossDescription}
+                  onChangeText={setBossDescription}
+                  placeholder="Description"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={bossIcon}
+                  onChangeText={setBossIcon}
+                  placeholder="Optional icon/label"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={bossWeekStart}
+                  onChangeText={setBossWeekStart}
+                  placeholder="Week start YYYY-MM-DD"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={bossXp}
+                  onChangeText={setBossXp}
+                  keyboardType="number-pad"
+                  placeholder="XP"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={bossGold}
+                  onChangeText={setBossGold}
+                  keyboardType="number-pad"
+                  placeholder="Gold"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <Pressable
+                  style={[
+                    styles.secondaryBtn,
+                    bossRequiresApproval && styles.weekdayChipActive,
+                  ]}
+                  onPress={() => setBossRequiresApproval((value) => !value)}>
+                  <Text style={styles.secondaryBtnText}>
+                    {bossRequiresApproval ? 'APPROVAL REQUIRED' : 'AUTO AWARD'}
+                  </Text>
+                </Pressable>
+                <Text style={styles.note}>Primary objective</Text>
+                <TextInput
+                  value={bossObjectiveTitle}
+                  onChangeText={setBossObjectiveTitle}
+                  placeholder="Objective title"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <View style={styles.rowGap}>
+                  {OBJECTIVE_TYPES.map((type) => (
+                    <Pressable
+                      key={type}
+                      style={[
+                        styles.secondaryBtn,
+                        bossObjectiveType === type && styles.weekdayChipActive,
+                      ]}
+                      onPress={() => setBossObjectiveType(type)}>
+                      <Text style={styles.secondaryBtnText}>{type.toUpperCase()}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {bossObjectiveType === 'quest_template' ? (
+                  <TextInput
+                    value={bossObjectiveTemplateId}
+                    onChangeText={setBossObjectiveTemplateId}
+                    keyboardType="number-pad"
+                    placeholder="Quest template id"
+                    placeholderTextColor={SystemColors.textMuted}
+                    style={styles.fieldInput}
+                  />
+                ) : null}
+                {bossObjectiveType === 'benchmark' ? (
+                  <>
+                    <TextInput
+                      value={bossObjectiveBenchmark}
+                      onChangeText={setBossObjectiveBenchmark}
+                      keyboardType="decimal-pad"
+                      placeholder="Benchmark value"
+                      placeholderTextColor={SystemColors.textMuted}
+                      style={styles.fieldInput}
+                    />
+                    <TextInput
+                      value={bossObjectiveUnit}
+                      onChangeText={setBossObjectiveUnit}
+                      placeholder="Unit (reps, seconds…)"
+                      placeholderTextColor={SystemColors.textMuted}
+                      style={styles.fieldInput}
+                    />
+                  </>
+                ) : null}
+                <Pressable
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    void saveBossConfig(
+                      {
+                        weekStart: bossWeekStart,
+                        title: bossTitle,
+                        description: bossDescription,
+                        icon: bossIcon.trim() || null,
+                        xp: Number(bossXp),
+                        gold: Number(bossGold),
+                        requiresApproval: bossRequiresApproval,
+                        objectives: [
+                          {
+                            title: bossObjectiveTitle,
+                            objectiveType: bossObjectiveType,
+                            questTemplateId:
+                              bossObjectiveType === 'quest_template'
+                                ? Number(bossObjectiveTemplateId)
+                                : null,
+                            benchmarkValue:
+                              bossObjectiveType === 'benchmark'
+                                ? Number(bossObjectiveBenchmark)
+                                : null,
+                            benchmarkUnit: bossObjectiveUnit,
+                            targetCount: 1,
+                          },
+                        ],
+                      },
+                      editingBossConfigId ?? undefined
+                    ).then((result) => {
+                      if (result.ok) {
+                        setBossTitle('');
+                        setBossDescription('');
+                        setBossIcon('');
+                        setBossWeekStart(startOfLocalWeek());
+                        setBossXp('80');
+                        setBossGold('25');
+                        setBossRequiresApproval(false);
+                        setBossObjectiveTitle('');
+                        setBossObjectiveType('custom');
+                        setBossObjectiveTemplateId('');
+                        setBossObjectiveBenchmark('');
+                        setBossObjectiveUnit('');
+                        setEditingBossConfigId(null);
+                      }
+                    });
+                  }}>
+                  <Text style={styles.primaryBtnText}>
+                    {editingBossConfigId != null ? 'SAVE BOSS' : 'CREATE BOSS'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {bossConfigs.map((config) => (
+                <View key={config.id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{config.title}</Text>
+                  <Text style={styles.cardMeta}>
+                    Week {config.weekStart} · +{config.xp} XP · +{config.gold} G ·{' '}
+                    {config.active ? 'ACTIVE' : 'INACTIVE'}
+                  </Text>
+                  <Text style={styles.cardDesc}>
+                    {config.objectives.length} objectives
+                    {config.requiresApproval ? ' · Approval' : ''}
+                  </Text>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setEditingBossConfigId(config.id);
+                      setBossTitle(config.title);
+                      setBossDescription(config.description);
+                      setBossIcon(config.icon ?? '');
+                      setBossWeekStart(config.weekStart);
+                      setBossXp(String(config.xp));
+                      setBossGold(String(config.gold));
+                      setBossRequiresApproval(config.requiresApproval);
+                      const first = config.objectives[0];
+                      setBossObjectiveTitle(first?.title ?? '');
+                      setBossObjectiveType(first?.objectiveType ?? 'custom');
+                      setBossObjectiveTemplateId(
+                        first?.questTemplateId != null ? String(first.questTemplateId) : ''
+                      );
+                      setBossObjectiveBenchmark(
+                        first?.benchmarkValue != null ? String(first.benchmarkValue) : ''
+                      );
+                      setBossObjectiveUnit(first?.benchmarkUnit ?? '');
+                    }}>
+                    <Text style={styles.secondaryBtnText}>EDIT</Text>
+                  </Pressable>
+                </View>
+              ))}
+
+              <Text style={styles.note}>Completion history</Text>
+              {bossHistory.length === 0 ? (
+                <Text style={styles.hint}>[ No boss instances yet ]</Text>
+              ) : (
+                bossHistory.map((boss) => (
+                  <View key={`hist-${boss.id}`} style={styles.card}>
+                    <Text style={styles.cardTitle}>{boss.title}</Text>
+                    <Text style={styles.cardMeta}>
+                      {boss.lifecycle.toUpperCase()} · {boss.objectivesCompleted}/
+                      {boss.objectivesTotal} · rewards{' '}
+                      {boss.rewardsClaimed ? 'claimed' : 'pending'}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {!loading && panel === 'special' && (
+            <View style={styles.list}>
+              {specialActionError ? (
+                <Text style={styles.errorMsg}>[ SPECIAL ] {specialActionError}</Text>
+              ) : null}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>
+                  {editingSpecialId != null ? 'Edit special quest' : 'Create special quest'}
+                </Text>
+                <TextInput
+                  value={specialTitle}
+                  onChangeText={setSpecialTitle}
+                  placeholder="Title"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={specialDescription}
+                  onChangeText={setSpecialDescription}
+                  placeholder="Description"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={specialStart}
+                  onChangeText={setSpecialStart}
+                  placeholder="Start YYYY-MM-DD (optional)"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={specialEnd}
+                  onChangeText={setSpecialEnd}
+                  placeholder="End YYYY-MM-DD (optional)"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={specialXp}
+                  onChangeText={setSpecialXp}
+                  keyboardType="number-pad"
+                  placeholder="XP"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={specialGold}
+                  onChangeText={setSpecialGold}
+                  keyboardType="number-pad"
+                  placeholder="Gold"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={specialMaxCompletions}
+                  onChangeText={setSpecialMaxCompletions}
+                  keyboardType="number-pad"
+                  placeholder="Max completions"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <View style={styles.rowGap}>
+                  {PROOF_TYPES.map((type) => (
+                    <Pressable
+                      key={type}
+                      style={[
+                        styles.secondaryBtn,
+                        specialProofType === type && styles.weekdayChipActive,
+                      ]}
+                      onPress={() => setSpecialProofType(type)}>
+                      <Text style={styles.secondaryBtnText}>{type.toUpperCase()}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Pressable
+                  style={[
+                    styles.secondaryBtn,
+                    specialRequiresApproval && styles.weekdayChipActive,
+                  ]}
+                  onPress={() => setSpecialRequiresApproval((value) => !value)}>
+                  <Text style={styles.secondaryBtnText}>
+                    {specialRequiresApproval ? 'APPROVAL ON' : 'APPROVAL OFF'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    void saveSpecialQuest(
+                      {
+                        title: specialTitle,
+                        description: specialDescription,
+                        startDate: specialStart.trim() || null,
+                        endDate: specialEnd.trim() || null,
+                        xp: Number(specialXp),
+                        gold: Number(specialGold),
+                        proofType: specialProofType,
+                        requiresApproval: specialRequiresApproval,
+                        maxCompletions: Number(specialMaxCompletions),
+                      },
+                      editingSpecialId ?? undefined
+                    ).then((result) => {
+                      if (result.ok) {
+                        setSpecialTitle('');
+                        setSpecialDescription('');
+                        setSpecialStart('');
+                        setSpecialEnd('');
+                        setSpecialXp('40');
+                        setSpecialGold('10');
+                        setSpecialProofType('none');
+                        setSpecialRequiresApproval(false);
+                        setSpecialMaxCompletions('1');
+                        setEditingSpecialId(null);
+                      }
+                    });
+                  }}>
+                  <Text style={styles.primaryBtnText}>
+                    {editingSpecialId != null ? 'SAVE SPECIAL' : 'CREATE SPECIAL'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {specialQuests.map((quest) => (
+                <View key={quest.id} style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{quest.title}</Text>
+                    <Text style={styles.gold}>{quest.uiState.toUpperCase()}</Text>
+                  </View>
+                  <Text style={styles.cardMeta}>
+                    +{quest.xp} XP · +{quest.gold} G · {quest.completionCount}/
+                    {quest.maxCompletions}
+                    {quest.endDate ? ` · ends ${quest.endDate}` : ''}
+                  </Text>
+                  <View style={styles.rowGap}>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => {
+                        setEditingSpecialId(quest.id);
+                        setSpecialTitle(quest.title);
+                        setSpecialDescription(quest.description);
+                        setSpecialStart(quest.startDate ?? '');
+                        setSpecialEnd(quest.endDate ?? '');
+                        setSpecialXp(String(quest.xp));
+                        setSpecialGold(String(quest.gold));
+                        setSpecialProofType(quest.proofType);
+                        setSpecialRequiresApproval(quest.requiresApproval);
+                        setSpecialMaxCompletions(String(quest.maxCompletions));
+                      }}>
+                      <Text style={styles.secondaryBtnText}>EDIT</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => {
+                        void toggleSpecialQuest(quest.id, !quest.active);
+                      }}>
+                      <Text style={styles.secondaryBtnText}>
+                        {quest.active ? 'DEACTIVATE' : 'ACTIVATE'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+
+              <Text style={styles.note}>Attempt history</Text>
+              {specialAttempts.length === 0 ? (
+                <Text style={styles.hint}>[ No special attempts yet ]</Text>
+              ) : (
+                specialAttempts.slice(0, 12).map((attempt) => (
+                  <View key={`sa-${attempt.id}`} style={styles.card}>
+                    <Text style={styles.cardTitle}>{attempt.title}</Text>
+                    <Text style={styles.cardMeta}>
+                      {attempt.status.toUpperCase()} · rewards{' '}
+                      {attempt.rewardsClaimed ? 'claimed' : 'pending'}
+                    </Text>
+                  </View>
+                ))
+              )}
             </View>
           )}
 
@@ -393,6 +857,147 @@ export default function AdminScreen() {
                           onPress={() => {
                             setRejectingQuestId(item.id);
                             setRejectReason('');
+                          }}>
+                          <Text style={styles.rejectText}>REJECT</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                ))
+              )}
+
+              <Text style={[styles.note, { marginTop: Spacing.two }]}>Boss approvals</Text>
+              {bossApprovals.length === 0 ? (
+                <Text style={styles.hint}>[ No bosses awaiting approval ]</Text>
+              ) : (
+                bossApprovals.map((item) => (
+                  <View key={`boss-${item.id}`} style={styles.card}>
+                    <Text style={styles.cardTitle}>{item.title}</Text>
+                    <Text style={styles.cardMeta}>
+                      Week {item.weekStart} · +{item.xp} XP · +{item.gold} G
+                    </Text>
+                    {rejectingBossId === item.id ? (
+                      <View style={styles.rejectConfirm}>
+                        <TextInput
+                          value={bossRejectReason}
+                          onChangeText={setBossRejectReason}
+                          placeholder="Optional reason"
+                          placeholderTextColor={SystemColors.textMuted}
+                          style={styles.fieldInput}
+                        />
+                        <View style={styles.rowGap}>
+                          <Pressable
+                            style={styles.rejectBtn}
+                            onPress={() => {
+                              void resolveBossApproval(item.id, 'rejected', bossRejectReason).then(
+                                (result) => {
+                                  if (result.ok) {
+                                    setRejectingBossId(null);
+                                    setBossRejectReason('');
+                                  }
+                                }
+                              );
+                            }}>
+                            <Text style={styles.rejectText}>CONFIRM REJECT</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.secondaryBtn}
+                            onPress={() => {
+                              setRejectingBossId(null);
+                              setBossRejectReason('');
+                            }}>
+                            <Text style={styles.secondaryBtnText}>CANCEL</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => {
+                            void resolveBossApproval(item.id, 'approved');
+                          }}>
+                          <Text style={styles.primaryBtnText}>APPROVE BOSS</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => {
+                            setRejectingBossId(item.id);
+                            setBossRejectReason('');
+                          }}>
+                          <Text style={styles.rejectText}>REJECT</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                ))
+              )}
+
+              <Text style={[styles.note, { marginTop: Spacing.two }]}>Special quest approvals</Text>
+              {specialApprovals.length === 0 ? (
+                <Text style={styles.hint}>[ No specials awaiting approval ]</Text>
+              ) : (
+                specialApprovals.map((item) => (
+                  <View key={`special-${item.id}`} style={styles.card}>
+                    <Text style={styles.cardTitle}>{item.title}</Text>
+                    <Text style={styles.cardMeta}>
+                      +{item.xp} XP · +{item.gold} G · {item.proofType.toUpperCase()}
+                    </Text>
+                    <ProofPreview
+                      proofType={item.proofType}
+                      proofUri={item.proofUri}
+                      compact
+                    />
+                    {rejectingSpecialId === item.id ? (
+                      <View style={styles.rejectConfirm}>
+                        <TextInput
+                          value={specialRejectReason}
+                          onChangeText={setSpecialRejectReason}
+                          placeholder="Optional reason"
+                          placeholderTextColor={SystemColors.textMuted}
+                          style={styles.fieldInput}
+                        />
+                        <View style={styles.rowGap}>
+                          <Pressable
+                            style={styles.rejectBtn}
+                            onPress={() => {
+                              void resolveSpecialApproval(
+                                item.id,
+                                'rejected',
+                                specialRejectReason
+                              ).then((result) => {
+                                if (result.ok) {
+                                  setRejectingSpecialId(null);
+                                  setSpecialRejectReason('');
+                                }
+                              });
+                            }}>
+                            <Text style={styles.rejectText}>CONFIRM REJECT</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.secondaryBtn}
+                            onPress={() => {
+                              setRejectingSpecialId(null);
+                              setSpecialRejectReason('');
+                            }}>
+                            <Text style={styles.secondaryBtnText}>CANCEL</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.rowGap}>
+                        <Pressable
+                          style={styles.approveBtn}
+                          onPress={() => {
+                            void resolveSpecialApproval(item.id, 'approved');
+                          }}>
+                          <Text style={styles.primaryBtnText}>APPROVE</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => {
+                            setRejectingSpecialId(item.id);
+                            setSpecialRejectReason('');
                           }}>
                           <Text style={styles.rejectText}>REJECT</Text>
                         </Pressable>

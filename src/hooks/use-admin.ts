@@ -16,6 +16,17 @@ import {
   updateAdminRestDay,
   verifyAdminPin,
 } from '@/db/queries';
+import {
+  approveBoss,
+  createBossConfig,
+  getPendingBossApprovals,
+  listBossConfigs,
+  listWeeklyBossHistory,
+  rejectBoss,
+  updateBossConfig,
+  type BossEngineError,
+  type UpsertBossConfigInput,
+} from '@/game/boss-engine';
 import type { ApplyShieldResult } from '@/game/daily-rollover-engine';
 import { deleteOwnedProofMedia } from '@/game/proof-media';
 import { approveQuest, rejectQuest } from '@/game/quest-engine';
@@ -38,6 +49,18 @@ import {
   setRewardActive,
   updateReward,
 } from '@/game/reward-engine';
+import {
+  approveSpecialQuestAttempt,
+  createSpecialQuest,
+  getPendingSpecialQuestApprovals,
+  listSpecialQuestAttempts,
+  listSpecialQuests,
+  rejectSpecialQuestAttempt,
+  setSpecialQuestActive,
+  updateSpecialQuest,
+  type SpecialQuestEngineError,
+  type UpsertSpecialQuestInput,
+} from '@/game/special-quest-engine';
 import type {
   ApproveQuestResult,
   CreateRewardResult,
@@ -47,12 +70,16 @@ import type {
   UpdateRewardResult,
 } from '@/game/types';
 import type {
+  BossConfig,
   QuestTemplate,
   Rank,
   RankRequirement,
   RankTrial,
   Reward,
   RewardRequest,
+  SpecialQuest,
+  SpecialQuestAttempt,
+  WeeklyBoss,
 } from '@/types/hunter';
 
 type Overview = {
@@ -64,6 +91,8 @@ type Overview = {
 };
 
 type PendingQuestApproval = Awaited<ReturnType<typeof getPendingQuestApprovals>>[number];
+type PendingBossApproval = Awaited<ReturnType<typeof getPendingBossApprovals>>[number];
+type PendingSpecialApproval = Awaited<ReturnType<typeof getPendingSpecialQuestApprovals>>[number];
 
 export function useAdmin() {
   const [unlocked, setUnlocked] = useState(false);
@@ -73,6 +102,12 @@ export function useAdmin() {
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [requests, setRequests] = useState<RewardRequest[]>([]);
   const [questApprovals, setQuestApprovals] = useState<PendingQuestApproval[]>([]);
+  const [bossApprovals, setBossApprovals] = useState<PendingBossApproval[]>([]);
+  const [specialApprovals, setSpecialApprovals] = useState<PendingSpecialApproval[]>([]);
+  const [bossConfigs, setBossConfigs] = useState<BossConfig[]>([]);
+  const [bossHistory, setBossHistory] = useState<WeeklyBoss[]>([]);
+  const [specialQuests, setSpecialQuests] = useState<SpecialQuest[]>([]);
+  const [specialAttempts, setSpecialAttempts] = useState<SpecialQuestAttempt[]>([]);
   const [rankRequirements, setRankRequirements] = useState<RankRequirement[]>([]);
   const [rankTrials, setRankTrials] = useState<RankTrial[]>([]);
   const [rankProgress, setRankProgress] = useState<RankProgressSnapshot | null>(null);
@@ -83,9 +118,13 @@ export function useAdmin() {
   const [loading, setLoading] = useState(false);
   const [rewardActionError, setRewardActionError] = useState<string | null>(null);
   const [rankActionError, setRankActionError] = useState<string | null>(null);
+  const [bossActionError, setBossActionError] = useState<string | null>(null);
+  const [specialActionError, setSpecialActionError] = useState<string | null>(null);
   const questApprovalInflight = useRef(new Set<number>());
   const rewardResolveInflight = useRef(new Set<number>());
   const rankTrialInflight = useRef(new Set<number>());
+  const bossApprovalInflight = useRef(new Set<number>());
+  const specialApprovalInflight = useRef(new Set<number>());
   const shieldInflight = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
@@ -98,6 +137,12 @@ export function useAdmin() {
         nextRewards,
         nextRequests,
         nextQuestApprovals,
+        nextBossApprovals,
+        nextSpecialApprovals,
+        nextBossConfigs,
+        nextBossHistory,
+        nextSpecialQuests,
+        nextSpecialAttempts,
         nextRankRequirements,
         nextRankTrials,
         nextRankProgress,
@@ -111,6 +156,12 @@ export function useAdmin() {
         getAllRewards(db),
         getRewardRequests(db),
         getPendingQuestApprovals(db),
+        getPendingBossApprovals(db),
+        getPendingSpecialQuestApprovals(db),
+        listBossConfigs(db),
+        listWeeklyBossHistory(db),
+        listSpecialQuests(db),
+        listSpecialQuestAttempts(db),
         listRankRequirements(db),
         getPendingRankTrials(db),
         getRankProgressSnapshot(db),
@@ -124,6 +175,12 @@ export function useAdmin() {
       setRewards(nextRewards);
       setRequests(nextRequests);
       setQuestApprovals(nextQuestApprovals);
+      setBossApprovals(nextBossApprovals);
+      setSpecialApprovals(nextSpecialApprovals);
+      setBossConfigs(nextBossConfigs);
+      setBossHistory(nextBossHistory);
+      setSpecialQuests(nextSpecialQuests);
+      setSpecialAttempts(nextSpecialAttempts);
       setRankRequirements(nextRankRequirements);
       setRankTrials(nextRankTrials);
       setRankProgress('ok' in nextRankProgress ? null : nextRankProgress);
@@ -158,6 +215,8 @@ export function useAdmin() {
     setPinError(null);
     setRewardActionError(null);
     setRankActionError(null);
+    setBossActionError(null);
+    setSpecialActionError(null);
   }, []);
 
   const toggleReward = useCallback(
@@ -287,6 +346,133 @@ export function useAdmin() {
     [questApprovals, refresh]
   );
 
+  const resolveBossApproval = useCallback(
+    async (
+      bossId: number,
+      status: 'approved' | 'rejected',
+      reason?: string
+    ): Promise<{ ok: true } | BossEngineError> => {
+      if (bossApprovalInflight.current.has(bossId)) {
+        return {
+          ok: false,
+          code: status === 'approved' ? 'approval_not_allowed' : 'rejection_not_allowed',
+          message: 'Boss approval already in progress',
+        };
+      }
+      bossApprovalInflight.current.add(bossId);
+      try {
+        const db = await getDatabase();
+        const result =
+          status === 'approved' ? await approveBoss(db, bossId) : await rejectBoss(db, bossId, reason);
+        if (result.ok) {
+          setBossActionError(null);
+          await refresh();
+          return { ok: true };
+        }
+        setBossActionError(result.message);
+        return result;
+      } finally {
+        bossApprovalInflight.current.delete(bossId);
+      }
+    },
+    [refresh]
+  );
+
+  const resolveSpecialApproval = useCallback(
+    async (
+      attemptId: number,
+      status: 'approved' | 'rejected',
+      reason?: string
+    ): Promise<{ ok: true } | SpecialQuestEngineError> => {
+      if (specialApprovalInflight.current.has(attemptId)) {
+        return {
+          ok: false,
+          code: status === 'approved' ? 'approval_not_allowed' : 'rejection_not_allowed',
+          message: 'Special approval already in progress',
+        };
+      }
+      specialApprovalInflight.current.add(attemptId);
+      try {
+        const db = await getDatabase();
+        const pending = specialApprovals.find((item) => item.id === attemptId);
+        const result =
+          status === 'approved'
+            ? await approveSpecialQuestAttempt(db, attemptId)
+            : await rejectSpecialQuestAttempt(db, attemptId, reason);
+        if (result.ok) {
+          if (status === 'rejected') {
+            await deleteOwnedProofMedia(pending?.proofUri ?? null, pending?.proofType ?? null);
+          }
+          setSpecialActionError(null);
+          await refresh();
+          return { ok: true };
+        }
+        setSpecialActionError(result.message);
+        return result;
+      } finally {
+        specialApprovalInflight.current.delete(attemptId);
+      }
+    },
+    [refresh, specialApprovals]
+  );
+
+  const saveBossConfig = useCallback(
+    async (
+      input: UpsertBossConfigInput,
+      configId?: number
+    ): Promise<{ ok: true; configId: number } | BossEngineError> => {
+      const db = await getDatabase();
+      const result =
+        configId != null
+          ? await updateBossConfig(db, configId, input)
+          : await createBossConfig(db, input);
+      if (result.ok) {
+        setBossActionError(null);
+        await refresh();
+        return { ok: true, configId: result.configId };
+      }
+      setBossActionError(result.message);
+      return result;
+    },
+    [refresh]
+  );
+
+  const saveSpecialQuest = useCallback(
+    async (
+      input: UpsertSpecialQuestInput,
+      questId?: number
+    ): Promise<{ ok: true; questId: number } | SpecialQuestEngineError> => {
+      const db = await getDatabase();
+      const result =
+        questId != null
+          ? await updateSpecialQuest(db, questId, input)
+          : await createSpecialQuest(db, input);
+      if (result.ok) {
+        setSpecialActionError(null);
+        await refresh();
+        return { ok: true, questId: result.questId };
+      }
+      setSpecialActionError(result.message);
+      return result;
+    },
+    [refresh]
+  );
+
+  const toggleSpecialQuest = useCallback(
+    async (questId: number, active: boolean) => {
+      const db = await getDatabase();
+      const result = await setSpecialQuestActive(db, questId, active);
+      if (result.ok) {
+        setSpecialActionError(null);
+        await refresh();
+      } else {
+        setSpecialActionError(result.message);
+      }
+      return result;
+    },
+    [refresh]
+  );
+
   const resolveRankTrial = useCallback(
     async (
       trialId: number,
@@ -387,6 +573,12 @@ export function useAdmin() {
     rewards,
     requests,
     questApprovals,
+    bossApprovals,
+    specialApprovals,
+    bossConfigs,
+    bossHistory,
+    specialQuests,
+    specialAttempts,
     rankRequirements,
     rankTrials,
     rankProgress,
@@ -397,6 +589,8 @@ export function useAdmin() {
     loading,
     rewardActionError,
     rankActionError,
+    bossActionError,
+    specialActionError,
     unlock,
     lock,
     refresh,
@@ -405,6 +599,11 @@ export function useAdmin() {
     editReward,
     resolveRequest,
     resolveQuestApproval,
+    resolveBossApproval,
+    resolveSpecialApproval,
+    saveBossConfig,
+    saveSpecialQuest,
+    toggleSpecialQuest,
     resolveRankTrial,
     saveRankRequirement,
     saveRestDay,

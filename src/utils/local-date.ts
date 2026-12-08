@@ -75,3 +75,28 @@ export function eachLocalDateInclusive(start: string, end: string): string[] {
   }
   return dates;
 }
+
+/**
+ * Monday of the ISO week containing `dateString` (local calendar).
+ * Monday = start of week, matching `getLocalIsoWeekday`.
+ */
+export function startOfLocalWeek(dateString: string = getLocalDateString()): string {
+  const weekday = getLocalIsoWeekday(dateString);
+  return addLocalDays(dateString, -(weekday - 1));
+}
+
+/** Sunday of the ISO week containing `dateString` (local calendar). */
+export function endOfLocalWeek(dateString: string = getLocalDateString()): string {
+  return addLocalDays(startOfLocalWeek(dateString), 6);
+}
+
+/** True when `date` is within inclusive `[start, end]` (null bound = open). */
+export function isLocalDateInRange(
+  date: string,
+  start: string | null,
+  end: string | null
+): boolean {
+  if (start != null && compareLocalDates(date, start) < 0) return false;
+  if (end != null && compareLocalDates(date, end) > 0) return false;
+  return true;
+}
