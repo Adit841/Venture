@@ -61,10 +61,17 @@ type Hunter = {
 };
 
 class MemoryDb {
-  settings: Settings = { rest_day: 7, last_rollover_date: null };
-  templates: { id: number; active: number }[] = [
-    { id: 1, active: 1 },
-    { id: 2, active: 1 },
+  settings: Settings & { daily_caps: string } = {
+    rest_day: 7,
+    last_rollover_date: null,
+    daily_caps: JSON.stringify({
+      maxPhysicalQuestsPerDay: 8,
+      maxExerciseMinutesPerDay: 90,
+    }),
+  };
+  templates: { id: number; active: number; category: string; timer_seconds: number | null }[] = [
+    { id: 1, active: 1, category: 'physical', timer_seconds: null },
+    { id: 2, active: 1, category: 'intelligence', timer_seconds: 600 },
   ];
   instances: QuestInstance[] = [];
   outcomes: DailyOutcome[] = [];
@@ -81,10 +88,15 @@ class MemoryDb {
   async getFirstAsync<T>(source: string, ...params: unknown[]): Promise<T | null> {
     const sql = source.replace(/\s+/g, ' ').trim();
 
+    if (sql.includes('SELECT daily_caps FROM settings')) {
+      return { daily_caps: this.settings.daily_caps } as T;
+    }
+
     if (sql.includes('FROM settings')) {
       return {
         rest_day: this.settings.rest_day,
         last_rollover_date: this.settings.last_rollover_date,
+        daily_caps: this.settings.daily_caps,
       } as T;
     }
 
@@ -103,6 +115,16 @@ class MemoryDb {
 
   async getAllAsync<T>(source: string, ...params: unknown[]): Promise<T[]> {
     const sql = source.replace(/\s+/g, ' ').trim();
+
+    if (sql.includes('FROM quest_template WHERE active = 1') && sql.includes('category')) {
+      return this.templates
+        .filter((t) => t.active === 1)
+        .map((t) => ({
+          id: t.id,
+          category: t.category,
+          timer_seconds: t.timer_seconds,
+        })) as T[];
+    }
 
     if (sql.startsWith('SELECT id FROM quest_template WHERE active = 1')) {
       return this.templates.filter((t) => t.active === 1).map((t) => ({ id: t.id })) as T[];

@@ -1,8 +1,14 @@
 import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 
+import { TEXT_LIMITS } from '@/constants/safety';
 import { withDbTransaction } from '@/db/with-db-transaction';
 import { awardQuestRewards } from '@/game/quest-engine';
 import { parseQuestPayout, parseStatRewards } from '@/game/progression-engine';
+import {
+  validateExerciseBenchmark,
+  validateSafeRewards,
+  validateSafeText,
+} from '@/game/safety-engine';
 import type { QuestRewardsAwarded, StatRewardMap } from '@/game/types';
 import type {
   BossConfig,
@@ -171,9 +177,13 @@ function validateObjectiveInput(
     if (value == null || typeof value !== 'number' || !(value > 0) || !Number.isFinite(value)) {
       return err('invalid_input', `Objective "${title}" needs a positive benchmark`);
     }
-    // Safety: reject absurd exercise benchmarks (same spirit as rank limits).
-    if (value > 10_000) {
-      return err('invalid_input', `Objective "${title}" benchmark is unsafe`);
+    const unit = objective.benchmarkUnit?.trim() ?? '';
+    if (!unit) {
+      return err('invalid_input', `Objective "${title}" needs a benchmark unit`);
+    }
+    const safe = validateExerciseBenchmark(value, unit);
+    if (!safe.ok) {
+      return err('invalid_input', `Objective "${title}": ${safe.message}`);
     }
   }
   const targetCount = objective.targetCount ?? 1;
@@ -436,7 +446,9 @@ export async function createBossConfig(
   input: UpsertBossConfigInput
 ): Promise<{ ok: true; kind: 'created'; configId: number } | BossEngineError> {
   const title = input.title?.trim() ?? '';
-  if (!title) return err('invalid_input', 'Boss title is required');
+  const description = input.description?.trim() ?? '';
+  const textOk = validateSafeText(title, description);
+  if (!textOk.ok) return err('invalid_input', textOk.message);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.weekStart)) {
     return err('invalid_input', 'week_start must be YYYY-MM-DD');
   }
@@ -447,6 +459,9 @@ export async function createBossConfig(
   if (compareLocalDates(endDate, startDate) < 0) {
     return err('invalid_input', 'end_date must be on or after start_date');
   }
+
+  const rewardOk = validateSafeRewards(input.xp, input.gold);
+  if (!rewardOk.ok) return err('invalid_rewards', rewardOk.message);
 
   const statRewards = input.statRewards ?? '{}';
   const payout = validatePayout(input.xp, input.gold, statRewards);
@@ -480,7 +495,7 @@ export async function createBossConfig(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         weekStart,
         title,
-        input.description?.trim() ?? '',
+        description,
         input.icon ?? null,
         startDate,
         endDate,
@@ -496,6 +511,11 @@ export async function createBossConfig(
 
       for (let i = 0; i < input.objectives.length; i += 1) {
         const objective = input.objectives[i];
+        if ((objective.title?.trim() ?? '').length > TEXT_LIMITS.titleMaxChars) {
+          throw new BossEngineRollbackError(
+            err('invalid_input', `Objective title max ${TEXT_LIMITS.titleMaxChars} characters`)
+          );
+        }
         await txn.runAsync(
           `INSERT INTO boss_objective
             (boss_config_id, sort_order, title, description, objective_type,
@@ -514,6 +534,9 @@ export async function createBossConfig(
       }
     });
   } catch (error) {
+    if (error instanceof BossEngineRollbackError) {
+      return error.engineError;
+    }
     const message = error instanceof Error ? error.message : 'Failed to create boss';
     if (message.toLowerCase().includes('unique')) {
       return err('duplicate_week', `A boss is already configured for week ${weekStart}`);
@@ -533,7 +556,9 @@ export async function updateBossConfig(
   if (!existing) return err('config_not_found', `Boss config ${configId} not found`);
 
   const title = input.title?.trim() ?? '';
-  if (!title) return err('invalid_input', 'Boss title is required');
+  const description = input.description?.trim() ?? '';
+  const textOk = validateSafeText(title, description);
+  if (!textOk.ok) return err('invalid_input', textOk.message);
 
   const weekStart = startOfLocalWeek(input.weekStart);
   const startDate = input.startDate ?? weekStart;
@@ -541,6 +566,9 @@ export async function updateBossConfig(
   if (compareLocalDates(endDate, startDate) < 0) {
     return err('invalid_input', 'end_date must be on or after start_date');
   }
+
+  const rewardOk = validateSafeRewards(input.xp, input.gold);
+  if (!rewardOk.ok) return err('invalid_rewards', rewardOk.message);
 
   const statRewards = input.statRewards ?? '{}';
   const payout = validatePayout(input.xp, input.gold, statRewards);
@@ -574,7 +602,7 @@ export async function updateBossConfig(
        WHERE id = ?`,
       weekStart,
       title,
-      input.description?.trim() ?? '',
+      description,
       input.icon ?? null,
       startDate,
       endDate,

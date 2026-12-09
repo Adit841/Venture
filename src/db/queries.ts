@@ -578,8 +578,10 @@ export async function getQuestTemplates(db: SQLiteDatabase): Promise<QuestTempla
     timer_seconds: number | null;
     proof_type: ProofType;
     daily_cap: number | null;
+    active: number;
   }>(
-    `SELECT id, title, description, category, stat_rewards, xp, gold, target_value, unit, timer_seconds, proof_type, daily_cap
+    `SELECT id, title, description, category, stat_rewards, xp, gold, target_value, unit,
+            timer_seconds, proof_type, daily_cap, active
      FROM quest_template
      ORDER BY id ASC`
   );
@@ -597,6 +599,7 @@ export async function getQuestTemplates(db: SQLiteDatabase): Promise<QuestTempla
     timerSeconds: row.timer_seconds,
     proofType: row.proof_type,
     dailyCap: row.daily_cap,
+    active: row.active === 1,
   }));
 }
 

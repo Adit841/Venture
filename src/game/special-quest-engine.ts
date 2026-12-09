@@ -3,6 +3,7 @@ import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 import { withDbTransaction } from '@/db/with-db-transaction';
 import { awardQuestRewards } from '@/game/quest-engine';
 import { parseQuestPayout, parseStatRewards } from '@/game/progression-engine';
+import { validateSafeRewards, validateSafeText } from '@/game/safety-engine';
 import type { QuestRewardsAwarded, StatRewardMap } from '@/game/types';
 import type {
   ProofType,
@@ -33,7 +34,8 @@ export type SpecialQuestEngineErrorCode =
   | 'rejection_not_allowed'
   | 'already_claimed'
   | 'claim_failed'
-  | 'hunter_not_found';
+  | 'hunter_not_found'
+  | 'unsafe_rewards';
 
 export type SpecialQuestEngineError = {
   ok: false;
@@ -264,7 +266,9 @@ export async function createSpecialQuest(
   input: UpsertSpecialQuestInput
 ): Promise<{ ok: true; kind: 'created'; questId: number } | SpecialQuestEngineError> {
   const title = input.title?.trim() ?? '';
-  if (!title) return err('invalid_input', 'Title is required');
+  const description = input.description?.trim() ?? '';
+  const textOk = validateSafeText(title, description);
+  if (!textOk.ok) return err('invalid_input', textOk.message);
 
   const startDate = input.startDate ?? null;
   const endDate = input.endDate ?? null;
@@ -279,6 +283,9 @@ export async function createSpecialQuest(
     return err('invalid_input', 'max_completions must be 1–100');
   }
 
+  const rewardOk = validateSafeRewards(input.xp, input.gold);
+  if (!rewardOk.ok) return err('invalid_rewards', rewardOk.message);
+
   const statRewards = input.statRewards ?? '{}';
   const payout = validatePayout(input.xp, input.gold, statRewards);
   if (!payout.ok) return payout;
@@ -290,7 +297,7 @@ export async function createSpecialQuest(
        requires_approval, max_completions, active, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     title,
-    input.description?.trim() ?? '',
+    description,
     startDate,
     endDate,
     payout.payout.xp,
@@ -319,7 +326,9 @@ export async function updateSpecialQuest(
   if (!existing) return err('quest_not_found', `Special quest ${questId} not found`);
 
   const title = input.title?.trim() ?? '';
-  if (!title) return err('invalid_input', 'Title is required');
+  const description = input.description?.trim() ?? '';
+  const textOk = validateSafeText(title, description);
+  if (!textOk.ok) return err('invalid_input', textOk.message);
 
   const startDate = input.startDate ?? null;
   const endDate = input.endDate ?? null;
@@ -334,6 +343,9 @@ export async function updateSpecialQuest(
     return err('invalid_input', 'max_completions must be 1–100');
   }
 
+  const rewardOk = validateSafeRewards(input.xp, input.gold);
+  if (!rewardOk.ok) return err('invalid_rewards', rewardOk.message);
+
   const statRewards = input.statRewards ?? '{}';
   const payout = validatePayout(input.xp, input.gold, statRewards);
   if (!payout.ok) return payout;
@@ -346,7 +358,7 @@ export async function updateSpecialQuest(
          active = ?, updated_at = ?
      WHERE id = ?`,
     title,
-    input.description?.trim() ?? '',
+    description,
     startDate,
     endDate,
     payout.payout.xp,

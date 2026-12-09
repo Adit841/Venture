@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,11 @@ import {
 
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { ProofPreview } from '@/components/quests/proof-preview';
+import {
+  BODYWEIGHT_EXERCISE_CATALOGUE,
+  SAFETY_COPY,
+  WORKLOAD_LIMITS,
+} from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { ISO_WEEKDAYS } from '@/constants/weekdays';
 import { useAdmin } from '@/hooks/use-admin';
@@ -25,6 +31,13 @@ import type {
   Reward,
 } from '@/types/hunter';
 import { startOfLocalWeek } from '@/utils/local-date';
+
+function confirmAction(title: string, message: string, onConfirm: () => void): void {
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Confirm', style: 'destructive', onPress: onConfirm },
+  ]);
+}
 
 function formatSubmittedAt(iso: string | null, questDate: string): string {
   if (!iso) {
@@ -74,11 +87,13 @@ export default function AdminScreen() {
     shields,
     failedDates,
     hunterGold,
+    dailyCaps,
     loading,
     rewardActionError,
     rankActionError,
     bossActionError,
     specialActionError,
+    safetyActionError,
     unlock,
     lock,
     toggleReward,
@@ -91,9 +106,11 @@ export default function AdminScreen() {
     saveBossConfig,
     saveSpecialQuest,
     toggleSpecialQuest,
+    toggleQuestTemplate,
     resolveRankTrial,
     saveRankRequirement,
     saveRestDay,
+    saveDailyCaps,
     applyShield,
   } = useAdmin();
   const { isPhone } = useResponsive();
@@ -145,6 +162,16 @@ export default function AdminScreen() {
   const [specialRequiresApproval, setSpecialRequiresApproval] = useState(false);
   const [specialMaxCompletions, setSpecialMaxCompletions] = useState('1');
   const [editingSpecialId, setEditingSpecialId] = useState<number | null>(null);
+  const [capsDraft, setCapsDraft] = useState<{
+    physical: string;
+    minutes: string;
+  } | null>(null);
+  const capsPhysical =
+    capsDraft?.physical ??
+    String(dailyCaps?.maxPhysicalQuestsPerDay ?? WORKLOAD_LIMITS.maxPhysicalQuestsPerDay.default);
+  const capsMinutes =
+    capsDraft?.minutes ??
+    String(dailyCaps?.maxExerciseMinutesPerDay ?? WORKLOAD_LIMITS.maxExerciseMinutesPerDay.default);
 
   const startRankEdit = (req: RankRequirement) => {
     setEditingRank(req.toRank);
@@ -248,17 +275,50 @@ export default function AdminScreen() {
 
           {!loading && panel === 'quests' && (
             <View style={styles.list}>
+              {safetyActionError ? (
+                <Text style={styles.errorMsg}>[ SAFETY ] {safetyActionError}</Text>
+              ) : null}
               <Text style={styles.note}>
-                Daily quest templates (read-only). Bosses and specials have their own panels.
+                Daily quest templates. Deactivate to stop new assignments — history stays intact.
+                {` ${SAFETY_COPY.bodyweightOnly}`}
+              </Text>
+              <Text style={styles.hint}>
+                Catalogue: {BODYWEIGHT_EXERCISE_CATALOGUE.map((item) => item.label).join(' · ')}
               </Text>
               {templates.map((template) => (
                 <View key={template.id} style={styles.card}>
-                  <Text style={styles.cardTitle}>{template.title}</Text>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{template.title}</Text>
+                    <Text style={styles.gold}>
+                      {template.active ? 'ACTIVE' : 'INACTIVE'}
+                    </Text>
+                  </View>
                   <Text style={styles.cardMeta}>
                     {template.category.toUpperCase()} · {template.targetValue} {template.unit} · +
                     {template.xp} XP · id {template.id}
+                    {template.timerSeconds != null
+                      ? ` · ~${Math.ceil(template.timerSeconds / 60)} min`
+                      : ''}
                   </Text>
                   <Text style={styles.cardDesc}>{template.description}</Text>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      const nextActive = !template.active;
+                      confirmAction(
+                        nextActive ? 'Activate quest?' : 'Deactivate quest?',
+                        nextActive
+                          ? 'This template can appear in future daily boards.'
+                          : 'Existing history stays. New days will not assign this quest.',
+                        () => {
+                          void toggleQuestTemplate(template.id, nextActive);
+                        }
+                      );
+                    }}>
+                    <Text style={styles.secondaryBtnText}>
+                      {template.active ? 'DEACTIVATE' : 'ACTIVATE'}
+                    </Text>
+                  </Pressable>
                 </View>
               ))}
             </View>
@@ -645,7 +705,16 @@ export default function AdminScreen() {
                     <Pressable
                       style={styles.secondaryBtn}
                       onPress={() => {
-                        void toggleSpecialQuest(quest.id, !quest.active);
+                        const nextActive = !quest.active;
+                        confirmAction(
+                          nextActive ? 'Activate special?' : 'Deactivate special?',
+                          nextActive
+                            ? 'Hunters may start new attempts while available.'
+                            : 'Existing attempts and rewards stay. New starts are blocked.',
+                          () => {
+                            void toggleSpecialQuest(quest.id, nextActive);
+                          }
+                        );
                       }}>
                       <Text style={styles.secondaryBtnText}>
                         {quest.active ? 'DEACTIVATE' : 'ACTIVATE'}
@@ -763,7 +832,16 @@ export default function AdminScreen() {
                         <Pressable
                           style={styles.secondaryBtn}
                           onPress={() => {
-                            void toggleReward(reward.id, !reward.active);
+                            const nextActive = !reward.active;
+                            confirmAction(
+                              nextActive ? 'Enable reward?' : 'Disable reward?',
+                              nextActive
+                                ? 'Hunters can request this reward again.'
+                                : 'Pending requests keep snapshotted costs. History is preserved.',
+                              () => {
+                                void toggleReward(reward.id, nextActive);
+                              }
+                            );
                           }}>
                           <Text style={styles.secondaryBtnText}>
                             {reward.active ? 'DISABLE' : 'ENABLE'}
@@ -1300,17 +1378,27 @@ export default function AdminScreen() {
 
           {!loading && panel === 'settings' && (
             <View style={styles.list}>
+              {safetyActionError ? (
+                <Text style={styles.errorMsg}>[ SAFETY ] {safetyActionError}</Text>
+              ) : null}
+
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Weekly Rest Day</Text>
-                <Text style={styles.cardDesc}>
-                  No daily quests are generated on this weekday. Rest days are neutral for
-                  streaks.
-                </Text>
+                <Text style={styles.cardDesc}>{SAFETY_COPY.restDayAdmin}</Text>
                 <View style={styles.weekdayGrid}>
                   {ISO_WEEKDAYS.map((day) => (
                     <Pressable
                       key={day.value}
-                      onPress={() => saveRestDay(day.value)}
+                      onPress={() => {
+                        if (day.value === restDay) return;
+                        confirmAction(
+                          'Change rest day?',
+                          `Switch weekly recovery day to ${day.label}. Historical outcomes are not rewritten.`,
+                          () => {
+                            void saveRestDay(day.value);
+                          }
+                        );
+                      }}
                       style={[
                         styles.weekdayChip,
                         restDay === day.value && styles.weekdayChipActive,
@@ -1325,6 +1413,54 @@ export default function AdminScreen() {
                     </Pressable>
                   ))}
                 </View>
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Daily workload limits</Text>
+                <Text style={styles.cardDesc}>
+                  App safeguards for physical load — not medical advice. Engine enforces these
+                  when assigning daily quests.
+                </Text>
+                <Text style={styles.hint}>
+                  Physical quests/day ({WORKLOAD_LIMITS.maxPhysicalQuestsPerDay.min}–
+                  {WORKLOAD_LIMITS.maxPhysicalQuestsPerDay.max})
+                </Text>
+                <TextInput
+                  value={capsPhysical}
+                  onChangeText={(text) =>
+                    setCapsDraft({ physical: text, minutes: capsMinutes })
+                  }
+                  keyboardType="number-pad"
+                  style={styles.fieldInput}
+                />
+                <Text style={styles.hint}>
+                  Estimated exercise minutes/day ({WORKLOAD_LIMITS.maxExerciseMinutesPerDay.min}–
+                  {WORKLOAD_LIMITS.maxExerciseMinutesPerDay.max})
+                </Text>
+                <TextInput
+                  value={capsMinutes}
+                  onChangeText={(text) =>
+                    setCapsDraft({ physical: capsPhysical, minutes: text })
+                  }
+                  keyboardType="number-pad"
+                  style={styles.fieldInput}
+                />
+                <Pressable
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    void (async () => {
+                      const result = await saveDailyCaps({
+                        maxPhysicalQuestsPerDay: Number(capsPhysical),
+                        maxExerciseMinutesPerDay: Number(capsMinutes),
+                      });
+                      if (result.ok) {
+                        setCapsDraft(null);
+                      }
+                    })();
+                  }}>
+                  <Text style={styles.primaryBtnText}>SAVE WORKLOAD CAPS</Text>
+                </Pressable>
+                <Text style={styles.hint}>{SAFETY_COPY.disclaimer}</Text>
               </View>
 
               <View style={styles.card}>
@@ -1343,15 +1479,21 @@ export default function AdminScreen() {
                       <Pressable
                         style={[styles.primaryBtn, shields <= 0 && styles.primaryBtnDisabled]}
                         disabled={shields <= 0}
-                        onPress={() => applyShield(date)}>
+                        onPress={() => {
+                          confirmAction(
+                            'Apply streak shield?',
+                            `Protect ${date} without rewriting other history.`,
+                            () => {
+                              void applyShield(date);
+                            }
+                          );
+                        }}>
                         <Text style={styles.primaryBtnText}>APPLY SHIELD</Text>
                       </Pressable>
                     </View>
                   ))
                 )}
               </View>
-
-              <Text style={styles.hint}>Notifications and daily caps stay in a later chunk.</Text>
             </View>
           )}
         </>

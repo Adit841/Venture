@@ -10,9 +10,10 @@ import {
   planQuestInstanceDedupe,
   type QuestInstanceDedupeRow,
 } from '@/db/quest-instance-dedupe';
+import { DEFAULT_DAILY_CAPS } from '@/constants/safety';
 import { addLocalDays } from '@/utils/local-date';
 
-const DATABASE_VERSION = 12;
+const DATABASE_VERSION = 13;
 
 /** Fallback when a legacy reward_request has no matching reward row. */
 export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
@@ -441,6 +442,65 @@ export async function hasPhase6Schema(db: SQLiteDatabase): Promise<boolean> {
     `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'boss_objective_progress'`
   );
   return Boolean(config && special && progress);
+}
+
+/**
+ * Phase 7: normalize parent workload caps in settings.daily_caps.
+ * Additive / idempotent — never rewrites hunter progress, proofs, or history.
+ */
+export async function ensurePhase7Schema(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
+  if (columns.length === 0) {
+    return;
+  }
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('daily_caps')) {
+    await db.execAsync(
+      `ALTER TABLE settings ADD COLUMN daily_caps TEXT NOT NULL DEFAULT '{}'`
+    );
+  }
+
+  const row = await db.getFirstAsync<{ daily_caps: string | null }>(
+    `SELECT daily_caps FROM settings WHERE id = 1`
+  );
+  if (!row) {
+    return;
+  }
+
+  const raw = row.daily_caps?.trim() ?? '';
+  if (raw === '' || raw === '{}') {
+    await db.runAsync(
+      `UPDATE settings SET daily_caps = ? WHERE id = 1`,
+      JSON.stringify(DEFAULT_DAILY_CAPS)
+    );
+  }
+}
+
+export async function hasPhase7Schema(db: SQLiteDatabase): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
+  if (columns.length === 0) {
+    return false;
+  }
+  if (!columns.some((column) => column.name === 'daily_caps')) {
+    return false;
+  }
+  const row = await db.getFirstAsync<{ daily_caps: string | null }>(
+    `SELECT daily_caps FROM settings WHERE id = 1`
+  );
+  if (!row?.daily_caps) {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(row.daily_caps);
+    return (
+      parsed != null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      'maxPhysicalQuestsPerDay' in parsed
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Seed default rank ladder rows once (idempotent by to_rank). */
@@ -1022,6 +1082,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     currentDbVersion = 12;
   }
 
+  if (currentDbVersion === 12) {
+    // Phase 7: parent workload caps + safety defaults in settings.daily_caps.
+    await ensurePhase7Schema(db);
+    currentDbVersion = 13;
+  }
+
   if (currentDbVersion !== DATABASE_VERSION) {
     throw new Error(
       `DB migration incomplete: reached version ${currentDbVersion}, expected ${DATABASE_VERSION}`
@@ -1040,4 +1106,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   await ensurePhase5Schema(db);
   await ensureRankRequirementSeeds(db);
   await ensurePhase6Schema(db);
+  await ensurePhase7Schema(db);
 }

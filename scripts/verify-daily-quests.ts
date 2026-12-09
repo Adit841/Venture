@@ -34,24 +34,38 @@ type Instance = {
   completed_at: string | null;
 };
 
+type TemplateExt = Template & {
+  category: string;
+  timer_seconds: number | null;
+};
+
 class MemoryDb {
-  templates: Template[] = [];
+  templates: TemplateExt[] = [];
   instances: Instance[] = [];
   /** Wednesday rest — fixtures use 2026-05-10/11 (Sun/Mon), so generation still runs. */
   restDay = 3;
+  dailyCaps = JSON.stringify({
+    maxPhysicalQuestsPerDay: 8,
+    maxExerciseMinutesPerDay: 90,
+  });
   private nextTemplateId = 1;
   private nextInstanceId = 1;
 
   seed(): void {
-    this.insertTemplate('Pushups', 1);
-    this.insertTemplate('Walk', 1);
-    this.insertTemplate('Read', 1);
-    this.insertTemplate('Inactive Stretch', 0);
+    this.insertTemplate('Pushups', 1, 'physical', null);
+    this.insertTemplate('Walk', 1, 'physical', 600);
+    this.insertTemplate('Read', 1, 'intelligence', 900);
+    this.insertTemplate('Inactive Stretch', 0, 'physical', null);
   }
 
-  insertTemplate(title: string, active: number): number {
+  insertTemplate(
+    title: string,
+    active: number,
+    category: string = 'discipline',
+    timerSeconds: number | null = null
+  ): number {
     const id = this.nextTemplateId++;
-    this.templates.push({ id, title, active });
+    this.templates.push({ id, title, active, category, timer_seconds: timerSeconds });
     return id;
   }
 
@@ -68,10 +82,14 @@ class MemoryDb {
 
   async getFirstAsync<T>(source: string, ..._params: unknown[]): Promise<T | null> {
     const sql = source.replace(/\s+/g, ' ').trim();
+    if (sql.includes('SELECT daily_caps FROM settings')) {
+      return { daily_caps: this.dailyCaps } as T;
+    }
     if (sql.includes('FROM settings')) {
       return {
         rest_day: this.restDay,
         last_rollover_date: null,
+        daily_caps: this.dailyCaps,
       } as T;
     }
     throw new Error(`Unsupported getFirstAsync SQL: ${sql}`);
@@ -79,6 +97,17 @@ class MemoryDb {
 
   async getAllAsync<T>(source: string, ...params: unknown[]): Promise<T[]> {
     const sql = source.replace(/\s+/g, ' ').trim();
+
+    if (sql.includes('FROM quest_template WHERE active = 1') && sql.includes('category')) {
+      return this.templates
+        .filter((row) => row.active === 1)
+        .sort((a, b) => a.id - b.id)
+        .map((row) => ({
+          id: row.id,
+          category: row.category,
+          timer_seconds: row.timer_seconds,
+        })) as T[];
+    }
 
     if (sql.startsWith('SELECT id FROM quest_template WHERE active = 1')) {
       return this.templates

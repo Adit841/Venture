@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SAFETY_COPY } from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import type { BossObjectiveProgress, WeeklyBoss } from '@/types/hunter';
 
@@ -115,6 +116,7 @@ export function BossCard({ boss, onCompleteObjective }: BossCardProps) {
         Rewards +{boss.xp} XP · +{boss.gold} G
         {boss.requiresApproval ? ' · Needs approval' : ''}
       </Text>
+      <Text style={styles.safetyNote}>{SAFETY_COPY.physicalFormTip}</Text>
 
       {boss.status === 'awaiting_approval' ? (
         <Text style={styles.pendingNote}>Awaiting parent approval for boss rewards</Text>
@@ -200,6 +202,12 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 12,
     fontWeight: '700',
+  },
+  safetyNote: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    lineHeight: 14,
   },
   pendingNote: {
     color: SystemColors.gold,

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ProofSubmissionPanel } from '@/components/quests/proof-submission-panel';
+import { SAFETY_COPY } from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
-import { useResponsive } from '@/hooks/use-responsive';
 import type { CompleteQuestInput } from '@/game/types';
+import { useResponsive } from '@/hooks/use-responsive';
 import type { DailyQuest, QuestCategory, QuestStatus } from '@/types/hunter';
 
 const CATEGORY_COLORS: Record<QuestCategory, string> = {
@@ -138,9 +139,7 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
       {quest.category === 'physical' && (
         <View style={styles.tipBox}>
           <Text style={styles.tipLabel}>FORM TIP</Text>
-          <Text style={styles.tipText}>
-            Move slow and controlled. Stop if anything hurts sharply.
-          </Text>
+          <Text style={styles.tipText}>{SAFETY_COPY.physicalFormTip}</Text>
         </View>
       )}
 

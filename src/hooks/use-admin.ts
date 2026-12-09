@@ -49,6 +49,13 @@ import {
   setRewardActive,
   updateReward,
 } from '@/game/reward-engine';
+import type { DailyCaps } from '@/constants/safety';
+import {
+  getDailyCaps,
+  setDailyCaps,
+  setQuestTemplateActive,
+  type SafetyEngineError,
+} from '@/game/safety-engine';
 import {
   approveSpecialQuestAttempt,
   createSpecialQuest,
@@ -115,11 +122,13 @@ export function useAdmin() {
   const [shields, setShields] = useState(0);
   const [failedDates, setFailedDates] = useState<string[]>([]);
   const [hunterGold, setHunterGold] = useState(0);
+  const [dailyCaps, setDailyCapsState] = useState<DailyCaps | null>(null);
   const [loading, setLoading] = useState(false);
   const [rewardActionError, setRewardActionError] = useState<string | null>(null);
   const [rankActionError, setRankActionError] = useState<string | null>(null);
   const [bossActionError, setBossActionError] = useState<string | null>(null);
   const [specialActionError, setSpecialActionError] = useState<string | null>(null);
+  const [safetyActionError, setSafetyActionError] = useState<string | null>(null);
   const questApprovalInflight = useRef(new Set<number>());
   const rewardResolveInflight = useRef(new Set<number>());
   const rankTrialInflight = useRef(new Set<number>());
@@ -150,6 +159,7 @@ export function useAdmin() {
         nextShields,
         nextFailedDates,
         nextGold,
+        nextDailyCaps,
       ] = await Promise.all([
         getAdminOverview(db),
         getQuestTemplates(db),
@@ -169,6 +179,7 @@ export function useAdmin() {
         getHunterShields(db),
         getFailedUnshieldedDates(db),
         getHunterGold(db),
+        getDailyCaps(db),
       ]);
       setOverview(nextOverview);
       setTemplates(nextTemplates);
@@ -188,6 +199,7 @@ export function useAdmin() {
       setShields(nextShields);
       setFailedDates(nextFailedDates);
       setHunterGold(nextGold);
+      setDailyCapsState(nextDailyCaps);
     } finally {
       setLoading(false);
     }
@@ -217,6 +229,7 @@ export function useAdmin() {
     setRankActionError(null);
     setBossActionError(null);
     setSpecialActionError(null);
+    setSafetyActionError(null);
   }, []);
 
   const toggleReward = useCallback(
@@ -527,10 +540,51 @@ export function useAdmin() {
   );
 
   const saveRestDay = useCallback(async (isoWeekday: number) => {
-    const db = await getDatabase();
-    await updateAdminRestDay(db, isoWeekday);
-    setRestDay(isoWeekday);
+    try {
+      const db = await getDatabase();
+      await updateAdminRestDay(db, isoWeekday);
+      setRestDay(isoWeekday);
+      setSafetyActionError(null);
+    } catch (error) {
+      setSafetyActionError(
+        error instanceof Error ? error.message : 'Failed to save rest day'
+      );
+    }
   }, []);
+
+  const saveDailyCaps = useCallback(
+    async (input: {
+      maxPhysicalQuestsPerDay: number;
+      maxExerciseMinutesPerDay: number;
+    }): Promise<{ ok: true; caps: DailyCaps } | SafetyEngineError> => {
+      const db = await getDatabase();
+      const result = await setDailyCaps(db, input);
+      if (result.ok) {
+        setSafetyActionError(null);
+        setDailyCapsState(result.caps);
+        await refresh();
+        return { ok: true, caps: result.caps };
+      }
+      setSafetyActionError(result.message);
+      return result;
+    },
+    [refresh]
+  );
+
+  const toggleQuestTemplate = useCallback(
+    async (templateId: number, active: boolean) => {
+      const db = await getDatabase();
+      const result = await setQuestTemplateActive(db, templateId, active);
+      if (result.ok) {
+        setSafetyActionError(null);
+        await refresh();
+      } else {
+        setSafetyActionError(result.message);
+      }
+      return result;
+    },
+    [refresh]
+  );
 
   const applyShield = useCallback(
     async (date: string): Promise<ApplyShieldResult> => {
@@ -586,11 +640,13 @@ export function useAdmin() {
     shields,
     failedDates,
     hunterGold,
+    dailyCaps,
     loading,
     rewardActionError,
     rankActionError,
     bossActionError,
     specialActionError,
+    safetyActionError,
     unlock,
     lock,
     refresh,
@@ -604,9 +660,11 @@ export function useAdmin() {
     saveBossConfig,
     saveSpecialQuest,
     toggleSpecialQuest,
+    toggleQuestTemplate,
     resolveRankTrial,
     saveRankRequirement,
     saveRestDay,
+    saveDailyCaps,
     applyShield,
   };
 }

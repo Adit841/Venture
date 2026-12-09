@@ -4,6 +4,7 @@ import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { BossCard } from '@/components/quests/boss-card';
 import { QuestCard } from '@/components/quests/quest-card';
 import { SpecialQuestCard } from '@/components/quests/special-quest-card';
+import { SAFETY_COPY } from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useQuestBoard } from '@/hooks/use-quest-board';
 
@@ -12,6 +13,7 @@ export default function QuestsScreen() {
     quests,
     boss,
     specials,
+    workload,
     loading,
     error,
     completeQuest,
@@ -26,6 +28,24 @@ export default function QuestsScreen() {
     <ScreenScaffold>
       <Text style={styles.heading}>[ DAILY QUEST ]</Text>
       <Text style={styles.subheading}>Today&apos;s objectives have arrived.</Text>
+
+      {!loading && workload?.isRestDay ? (
+        <View style={styles.restCard}>
+          <Text style={styles.restLabel}>RECOVERY DAY</Text>
+          <Text style={styles.restText}>{SAFETY_COPY.restDayHunter}</Text>
+        </View>
+      ) : null}
+
+      {!loading && workload && !workload.isRestDay && workload.deferredPhysicalCount > 0 ? (
+        <View style={styles.limitCard}>
+          <Text style={styles.limitLabel}>WORKLOAD LIMIT</Text>
+          <Text style={styles.limitText}>{SAFETY_COPY.workloadBlocked}</Text>
+          <Text style={styles.limitMeta}>
+            Physical today {workload.physicalAssigned}/{workload.caps.maxPhysicalQuestsPerDay} ·{' '}
+            ~{workload.exerciseMinutesAssigned}/{workload.caps.maxExerciseMinutesPerDay} min
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.progressCard}>
         <Text style={styles.progressLabel}>PROGRESS</Text>
@@ -80,7 +100,11 @@ export default function QuestsScreen() {
 
       {!loading && !error && quests.length === 0 && (
         <View style={styles.centerBox}>
-          <Text style={styles.systemMsg}>[ No daily quests scheduled ]</Text>
+          <Text style={styles.systemMsg}>
+            {workload?.isRestDay
+              ? '[ Recovery day — no daily quests ]'
+              : '[ No daily quests scheduled ]'}
+          </Text>
         </View>
       )}
 
@@ -89,6 +113,10 @@ export default function QuestsScreen() {
         quests.map((quest) => (
           <QuestCard key={quest.id} quest={quest} onComplete={completeQuest} />
         ))}
+
+      {!loading ? (
+        <Text style={styles.disclaimer}>{SAFETY_COPY.disclaimer}</Text>
+      ) : null}
     </ScreenScaffold>
   );
 }
@@ -113,6 +141,50 @@ const styles = StyleSheet.create({
     color: SystemColors.textSecondary,
     fontSize: 15,
     lineHeight: 22,
+  },
+  restCard: {
+    backgroundColor: SystemColors.panel,
+    borderWidth: 1,
+    borderColor: SystemColors.gold,
+    borderRadius: 12,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  restLabel: {
+    color: SystemColors.gold,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+  },
+  restText: {
+    color: SystemColors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  limitCard: {
+    backgroundColor: SystemColors.panel,
+    borderWidth: 1,
+    borderColor: SystemColors.border,
+    borderRadius: 12,
+    padding: Spacing.three,
+    gap: 4,
+  },
+  limitLabel: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
+  limitText: {
+    color: SystemColors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  limitMeta: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
   },
   progressCard: {
     backgroundColor: SystemColors.panel,
@@ -161,5 +233,12 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 12,
     textAlign: 'center',
+  },
+  disclaimer: {
+    color: SystemColors.textMuted,
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    lineHeight: 14,
+    marginTop: Spacing.two,
   },
 });

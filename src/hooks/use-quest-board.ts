@@ -10,6 +10,10 @@ import {
 } from '@/game/boss-engine';
 import { completeQuest as completeQuestEngine } from '@/game/quest-engine';
 import {
+  getWorkloadSnapshot,
+  type WorkloadSnapshot,
+} from '@/game/safety-engine';
+import {
   completeSpecialQuestAttempt,
   listAvailableSpecialQuests,
   listSpecialQuestAttempts,
@@ -29,6 +33,7 @@ export function useQuestBoard() {
   const [boss, setBoss] = useState<WeeklyBoss | null>(null);
   const [specials, setSpecials] = useState<SpecialQuest[]>([]);
   const [specialAttempts, setSpecialAttempts] = useState<SpecialQuestAttempt[]>([]);
+  const [workload, setWorkload] = useState<WorkloadSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const questInflight = useRef(new Set<number>());
@@ -40,16 +45,19 @@ export function useQuestBoard() {
       setLoading(true);
       setError(null);
       const db = await getDatabase();
-      const [nextQuests, nextBoss, nextSpecials, nextAttempts] = await Promise.all([
-        getTodayQuests(db),
-        ensureWeeklyBossState(db),
-        listAvailableSpecialQuests(db),
-        listSpecialQuestAttempts(db),
-      ]);
+      const [nextQuests, nextBoss, nextSpecials, nextAttempts, nextWorkload] =
+        await Promise.all([
+          getTodayQuests(db),
+          ensureWeeklyBossState(db),
+          listAvailableSpecialQuests(db),
+          listSpecialQuestAttempts(db),
+          getWorkloadSnapshot(db),
+        ]);
       setQuests(nextQuests);
       setBoss(nextBoss);
       setSpecials(nextSpecials);
       setSpecialAttempts(nextAttempts);
+      setWorkload(nextWorkload);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quest board');
     } finally {
@@ -169,6 +177,7 @@ export function useQuestBoard() {
     quests,
     boss,
     specials,
+    workload,
     loading,
     error,
     refresh,

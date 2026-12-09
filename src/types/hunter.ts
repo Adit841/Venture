@@ -89,6 +89,7 @@ export type QuestTemplate = {
   timerSeconds: number | null;
   proofType: ProofType;
   dailyCap: number | null;
+  active: boolean;
 };
 
 export type QuestInstance = {
