@@ -80,6 +80,7 @@ export default function QuestsScreen() {
       {!loading && !error && boss ? (
         <>
           <Text style={styles.sectionHeading}>[ WEEKLY BOSS ]</Text>
+          <Text style={styles.optionalNote}>{SAFETY_COPY.optionalChallengeNote}</Text>
           <BossCard boss={boss} onCompleteObjective={completeObjective} />
         </>
       ) : null}
@@ -136,6 +137,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.5,
     marginTop: Spacing.two,
+  },
+  optionalNote: {
+    color: SystemColors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
   },
   subheading: {
     color: SystemColors.textSecondary,

@@ -209,7 +209,10 @@ export function selectTemplatesWithinWorkload(
 
 /**
  * Validate a parent-configured benchmark using shared teen-safe ceilings.
- * Units containing "sec" / "min" use duration limits; otherwise reps limits.
+ * Units containing "sec" / "min" use duration limits; otherwise the stricter
+ * reps ceilings apply (custom numeric targets are not a free-form escape hatch).
+ * AbsoluteMax is a last-resort backstop only — physical activities must still
+ * fit reps or duration policy limits.
  */
 export function validateExerciseBenchmark(
   value: number,
@@ -223,6 +226,10 @@ export function validateExerciseBenchmark(
   }
 
   const normalized = unit.trim().toLowerCase();
+  if (!normalized) {
+    return err('unsafe_benchmark', 'Benchmark unit is required');
+  }
+
   const isDuration =
     normalized.includes('sec') ||
     normalized.includes('min') ||
@@ -230,8 +237,16 @@ export function validateExerciseBenchmark(
     normalized === 'm';
 
   if (isDuration) {
-    // Convert minutes to seconds for comparison when unit is minutes.
-    const seconds = normalized.includes('min') || normalized === 'm' ? value * 60 : value;
+    const usesMinutes = normalized.includes('min') || normalized === 'm';
+    if (!Number.isInteger(value)) {
+      return err(
+        'unsafe_benchmark',
+        usesMinutes
+          ? 'Duration benchmarks in minutes must be whole numbers'
+          : 'Duration benchmarks in seconds must be whole numbers'
+      );
+    }
+    const seconds = usesMinutes ? value * 60 : value;
     if (
       seconds < EXERCISE_BENCHMARK_LIMITS.durationSecondsMin ||
       seconds > EXERCISE_BENCHMARK_LIMITS.durationSecondsMax
@@ -251,7 +266,7 @@ export function validateExerciseBenchmark(
   ) {
     return err(
       'unsafe_benchmark',
-      `Rep benchmarks must be ${EXERCISE_BENCHMARK_LIMITS.repsMin}–${EXERCISE_BENCHMARK_LIMITS.repsMax}`
+      `Rep / custom numeric benchmarks must be ${EXERCISE_BENCHMARK_LIMITS.repsMin}–${EXERCISE_BENCHMARK_LIMITS.repsMax}`
     );
   }
   return { ok: true };

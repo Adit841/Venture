@@ -10,7 +10,7 @@ import {
   planQuestInstanceDedupe,
   type QuestInstanceDedupeRow,
 } from '@/db/quest-instance-dedupe';
-import { DEFAULT_DAILY_CAPS } from '@/constants/safety';
+import { DEFAULT_DAILY_CAPS, WORKLOAD_LIMITS } from '@/constants/safety';
 import { addLocalDays } from '@/utils/local-date';
 
 const DATABASE_VERSION = 13;
@@ -444,9 +444,34 @@ export async function hasPhase6Schema(db: SQLiteDatabase): Promise<boolean> {
   return Boolean(config && special && progress);
 }
 
+function isValidStoredDailyCaps(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return false;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const physical = obj.maxPhysicalQuestsPerDay;
+    const minutes = obj.maxExerciseMinutesPerDay;
+    return (
+      typeof physical === 'number' &&
+      Number.isInteger(physical) &&
+      physical >= WORKLOAD_LIMITS.maxPhysicalQuestsPerDay.min &&
+      physical <= WORKLOAD_LIMITS.maxPhysicalQuestsPerDay.max &&
+      typeof minutes === 'number' &&
+      Number.isInteger(minutes) &&
+      minutes >= WORKLOAD_LIMITS.maxExerciseMinutesPerDay.min &&
+      minutes <= WORKLOAD_LIMITS.maxExerciseMinutesPerDay.max
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Phase 7: normalize parent workload caps in settings.daily_caps.
  * Additive / idempotent — never rewrites hunter progress, proofs, or history.
+ * Valid parent caps are left untouched; empty/malformed values become defaults.
  */
 export async function ensurePhase7Schema(db: SQLiteDatabase): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
@@ -468,7 +493,7 @@ export async function ensurePhase7Schema(db: SQLiteDatabase): Promise<void> {
   }
 
   const raw = row.daily_caps?.trim() ?? '';
-  if (raw === '' || raw === '{}') {
+  if (!isValidStoredDailyCaps(raw)) {
     await db.runAsync(
       `UPDATE settings SET daily_caps = ? WHERE id = 1`,
       JSON.stringify(DEFAULT_DAILY_CAPS)

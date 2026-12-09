@@ -52,6 +52,9 @@ export const SAFETY_COPY = {
     'Some physical quests were held back by today’s workload limits. Your parent can adjust caps in Admin.',
   bodyweightOnly:
     'Bodyweight movements only for MVP — no weights, supplements, diets, or extreme endurance.',
+  /** Boss/special are optional challenges — outside daily workload caps, never mandatory dailies. */
+  optionalChallengeNote:
+    'Weekly bosses and special quests are optional. They are not daily assignments and do not use the daily physical workload caps.',
 } as const;
 
 export const TEXT_LIMITS = {

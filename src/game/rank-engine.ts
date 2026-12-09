@@ -7,6 +7,7 @@ import {
   isRank,
   RANK_BENCHMARK_LIMITS,
 } from '@/constants/ranks';
+import { validateExerciseBenchmark } from '@/game/safety-engine';
 import type {
   Rank,
   RankRequirement,
@@ -257,6 +258,15 @@ export function validateRankRequirementInput(
   if (input.trialType === 'quest') {
     if (input.questTemplateId == null || !Number.isInteger(input.questTemplateId)) {
       return err('invalid_benchmark', 'Quest trials need a linked quest template.');
+    }
+  }
+
+  // Custom numeric targets still use shared teen-safe ceilings — free text alone
+  // is fine, but a numeric value is not an escape hatch from reps/duration policy.
+  if (input.trialType === 'custom' && input.benchmarkValue != null) {
+    const safe = validateExerciseBenchmark(input.benchmarkValue, unit || 'custom');
+    if (!safe.ok) {
+      return err('invalid_benchmark', safe.message);
     }
   }
 

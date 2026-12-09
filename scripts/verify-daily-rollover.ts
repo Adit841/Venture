@@ -130,6 +130,39 @@ class MemoryDb {
       return this.templates.filter((t) => t.active === 1).map((t) => ({ id: t.id })) as T[];
     }
 
+    if (
+      sql.includes('FROM quest_instance qi') &&
+      sql.includes('INNER JOIN quest_template') &&
+      sql.includes('WHERE qi.date = ?')
+    ) {
+      const date = String(params[0]);
+      return this.instances
+        .filter((i) => i.date === date)
+        .map((i) => {
+          const template = this.templates.find((t) => t.id === i.template_id);
+          return {
+            template_id: i.template_id,
+            status: i.status,
+            category: template?.category ?? 'discipline',
+            timer_seconds: template?.timer_seconds ?? null,
+          };
+        }) as T[];
+    }
+
+    if (sql.includes('FROM quest_instance') && sql.includes('GROUP BY template_id')) {
+      const byTemplate = new Map<number, string>();
+      for (const row of this.instances) {
+        const prev = byTemplate.get(row.template_id);
+        if (!prev || row.date > prev) {
+          byTemplate.set(row.template_id, row.date);
+        }
+      }
+      return [...byTemplate.entries()].map(([template_id, last_date]) => ({
+        template_id,
+        last_date,
+      })) as T[];
+    }
+
     if (sql.includes('FROM quest_instance WHERE date = ?') && sql.includes('template_id, status')) {
       const date = String(params[0]);
       return this.instances

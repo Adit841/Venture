@@ -21,7 +21,6 @@ type TemplateRow = {
   category: string;
   timer_seconds: number | null;
 };
-type InstanceRow = { template_id: number; status: string };
 
 /**
  * In-flight dedupe so Status + Quests screens can call this concurrently
@@ -83,22 +82,46 @@ async function ensureTodayQuestsOnce(
     return { date: today, createdCount: 0, skippedCount: 0, deferredByWorkload: 0 };
   }
 
-  const existing = await db.getAllAsync<InstanceRow>(
-    `SELECT template_id, status FROM quest_instance WHERE date = ?`,
+  // Include inactive templates that already have instances so deactivation cannot
+  // free cap budget and allow extra physical assignments the same day.
+  const existing = await db.getAllAsync<{
+    template_id: number;
+    status: string;
+    category: string;
+    timer_seconds: number | null;
+  }>(
+    `SELECT qi.template_id, qi.status, qt.category, qt.timer_seconds
+     FROM quest_instance qi
+     INNER JOIN quest_template qt ON qt.id = qi.template_id
+     WHERE qi.date = ?`,
     today
   );
   const existingByTemplate = new Set(existing.map((row) => row.template_id));
 
-  // Count physical load already assigned today so re-runs do not exceed caps.
   let alreadyPhysical = 0;
   let alreadyMinutes = 0;
-  for (const template of templates) {
-    if (!existingByTemplate.has(template.id) || template.category !== 'physical') {
-      continue;
-    }
+  for (const row of existing) {
+    if (row.category !== 'physical') continue;
     alreadyPhysical += 1;
-    if (template.timer_seconds != null && template.timer_seconds > 0) {
-      alreadyMinutes += Math.ceil(template.timer_seconds / 60);
+    if (row.timer_seconds != null && row.timer_seconds > 0) {
+      alreadyMinutes += Math.ceil(row.timer_seconds / 60);
+    }
+  }
+
+  // Fairness: prefer least-recently-assigned templates so deferred physical
+  // quests become eligible on later days instead of permanently losing to lower ids.
+  const lastAssignedRows = await db.getAllAsync<{
+    template_id: number;
+    last_date: string | null;
+  }>(
+    `SELECT template_id, MAX(date) AS last_date
+     FROM quest_instance
+     GROUP BY template_id`
+  );
+  const lastAssigned = new Map<number, string>();
+  for (const row of lastAssignedRows) {
+    if (row.last_date) {
+      lastAssigned.set(row.template_id, row.last_date);
     }
   }
 
@@ -109,8 +132,17 @@ async function ensureTodayQuestsOnce(
     timerSeconds: row.timer_seconds,
   }));
 
-  // Only evaluate templates that are not already assigned.
-  const candidates = workloadTemplates.filter((row) => !existingByTemplate.has(row.id));
+  const candidates = workloadTemplates
+    .filter((row) => !existingByTemplate.has(row.id))
+    .sort((a, b) => {
+      const aLast = lastAssigned.get(a.id) ?? '';
+      const bLast = lastAssigned.get(b.id) ?? '';
+      if (aLast !== bLast) {
+        return aLast < bLast ? -1 : 1;
+      }
+      return a.id - b.id;
+    });
+
   const selection = selectTemplatesWithinWorkload(candidates, caps, {
     count: alreadyPhysical,
     minutes: alreadyMinutes,

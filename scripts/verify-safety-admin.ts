@@ -120,7 +120,7 @@ class MemoryDb {
 
   async getAllAsync<T>(source: string, ...params: unknown[]): Promise<T[]> {
     const sql = source.replace(/\s+/g, ' ').trim();
-    if (sql.includes('FROM quest_template WHERE active = 1')) {
+    if (sql.includes('FROM quest_template WHERE active = 1') && sql.includes('category')) {
       return this.templates
         .filter((t) => t.active === 1)
         .sort((a, b) => a.id - b.id)
@@ -129,6 +129,37 @@ class MemoryDb {
           category: t.category,
           timer_seconds: t.timer_seconds,
         })) as T[];
+    }
+    if (
+      sql.includes('FROM quest_instance qi') &&
+      sql.includes('INNER JOIN quest_template') &&
+      sql.includes('WHERE qi.date = ?')
+    ) {
+      const date = String(params[0]);
+      return this.instances
+        .filter((i) => i.date === date)
+        .map((i) => {
+          const template = this.templates.find((t) => t.id === i.template_id);
+          return {
+            template_id: i.template_id,
+            status: i.status,
+            category: template?.category ?? 'discipline',
+            timer_seconds: template?.timer_seconds ?? null,
+          };
+        }) as T[];
+    }
+    if (sql.includes('FROM quest_instance') && sql.includes('GROUP BY template_id')) {
+      const byTemplate = new Map<number, string>();
+      for (const row of this.instances) {
+        const prev = byTemplate.get(row.template_id);
+        if (!prev || row.date > prev) {
+          byTemplate.set(row.template_id, row.date);
+        }
+      }
+      return [...byTemplate.entries()].map(([template_id, last_date]) => ({
+        template_id,
+        last_date,
+      })) as T[];
     }
     if (sql.includes('FROM quest_instance WHERE date = ?')) {
       const date = String(params[0]);
@@ -265,15 +296,91 @@ async function main() {
   });
   assert(badCaps.ok === false, 'engine rejects unsafe caps without UI');
 
-  // 8. Soft deactivate preserves template row
+  // 8. Soft deactivate preserves template row and does not free same-day cap budget
+  const physicalBeforeDeactivate = memory.instances.filter((i) => {
+    const t = memory.templates.find((row) => row.id === i.template_id);
+    return i.date === monday && t?.category === 'physical';
+  }).length;
   const deactivated = await setQuestTemplateActive(db, 1, false);
   assert(deactivated.ok === true && deactivated.active === false, 'template deactivated');
   assert(memory.templates.find((t) => t.id === 1)?.active === 0, 'soft flag only');
   assert(memory.templates.some((t) => t.id === 1), 'template row preserved');
+  assert(
+    memory.instances.some((i) => i.template_id === 1 && i.date === monday),
+    'historical instance preserved after deactivate'
+  );
+  resetEnsureTodayQuestsGate();
+  await ensureTodayQuests(db, monday);
+  const physicalAfterDeactivate = memory.instances.filter((i) => {
+    const t = memory.templates.find((row) => row.id === i.template_id);
+    return i.date === monday && t?.category === 'physical';
+  }).length;
+  assert(
+    physicalAfterDeactivate === physicalBeforeDeactivate,
+    'deactivating an assigned physical template does not allow extra physical assignments that day'
+  );
+
+  // Null timer physical counts toward count, not minutes
+  const nullTimerSelection = selectTemplatesWithinWorkload(
+    [
+      { id: 10, category: 'physical', timerSeconds: null },
+      { id: 11, category: 'physical', timerSeconds: null },
+      { id: 12, category: 'physical', timerSeconds: 600 },
+    ],
+    { maxPhysicalQuestsPerDay: 2, maxExerciseMinutesPerDay: 5 }
+  );
+  assert(nullTimerSelection.selected.length === 2, 'null-timer physicals fill count budget');
+  assert(nullTimerSelection.exerciseMinutesSelected === 0, 'null timer adds 0 minutes');
+  assert(nullTimerSelection.deferredPhysical.some((t) => t.id === 12), 'timed physical deferred by count');
+
+  // Fairness: recently assigned low ids lose priority to never-assigned higher ids
+  memory.instances = memory.instances.filter((i) => i.date !== monday);
+  // Seed prior history so ids 1–2 look recently used; 3–4 never used
+  memory.templates.find((t) => t.id === 1)!.active = 1;
+  memory.instances.push(
+    { id: memory.nextInstanceId++, template_id: 1, date: addLocalDays(monday, -1), status: 'completed' },
+    { id: memory.nextInstanceId++, template_id: 2, date: addLocalDays(monday, -1), status: 'completed' }
+  );
+  memory.settings.daily_caps = JSON.stringify({
+    maxPhysicalQuestsPerDay: 2,
+    maxExerciseMinutesPerDay: 45,
+  });
+  resetEnsureTodayQuestsGate();
+  await ensureTodayQuests(db, monday);
+  const mondayPhysical = memory.instances
+    .filter((i) => {
+      const t = memory.templates.find((row) => row.id === i.template_id);
+      return i.date === monday && t?.category === 'physical';
+    })
+    .map((i) => i.template_id)
+    .sort((a, b) => a - b);
+  assert(
+    mondayPhysical.includes(3) && mondayPhysical.includes(4),
+    `deferred/higher ids become eligible after recent low ids: got ${mondayPhysical.join(',')}`
+  );
+
+  // Tightened caps preserve existing assignments (no deletes)
+  const beforeTighten = memory.instances.filter((i) => i.date === monday).length;
+  memory.settings.daily_caps = JSON.stringify({
+    maxPhysicalQuestsPerDay: 1,
+    maxExerciseMinutesPerDay: 10,
+  });
+  resetEnsureTodayQuestsGate();
+  await ensureTodayQuests(db, monday);
+  assert(
+    memory.instances.filter((i) => i.date === monday).length === beforeTighten,
+    'tightening caps does not remove existing instances'
+  );
+
+  // Malformed / edge benchmarks
+  assert(validateExerciseBenchmark(Number.NaN, 'reps').ok === false, 'NaN rejected');
+  assert(validateExerciseBenchmark(Number.POSITIVE_INFINITY, 'seconds').ok === false, 'Infinity rejected');
+  assert(validateExerciseBenchmark(-3, 'reps').ok === false, 'negative rejected');
+  assert(validateExerciseBenchmark(10.5, 'seconds').ok === false, 'fractional seconds rejected');
+  assert(validateExerciseBenchmark(2, 'minutes').ok === true, '2 minutes converts within duration max');
+  assert(validateExerciseBenchmark(4, 'minutes').ok === false, '4 minutes exceeds duration max');
 
   // 6–7. Boss / special / rank safety
-  const bossDb = new MemoryDb() as unknown as Parameters<typeof createBossConfig>[0];
-  // Minimal MemoryDb won't support full boss create — use pure validators + rank helper.
   const unsafeBossBench = validateExerciseBenchmark(80, 'push-ups');
   assert(unsafeBossBench.ok === false, 'boss-style high reps blocked by shared validator');
 
@@ -295,6 +402,15 @@ async function main() {
     questTemplateId: null,
   });
   assert(rankUnsafe.ok === false, 'rank engine blocks unsafe reps');
+  const rankCustomUnsafe = validateRankRequirementInput({
+    minLevel: 3,
+    trialType: 'custom',
+    benchmarkValue: 200,
+    benchmarkUnit: 'burpees',
+    instructions: 'Custom challenge',
+    questTemplateId: null,
+  });
+  assert(rankCustomUnsafe.ok === false, 'custom rank numeric targets use shared ceilings');
 
   // Special reward ceiling via engine (needs fuller DB) — pure path:
   assert(validateSafeRewards(40, 10).ok === true, 'special-like rewards ok');
@@ -302,6 +418,10 @@ async function main() {
 
   // 5. Rest day streak-neutral is covered by verify-daily-rollover; assert policy constant here.
   assert(SAFETY_COPY.restDayAdmin.toLowerCase().includes('neutral'), 'rest streak policy documented');
+  assert(
+    SAFETY_COPY.optionalChallengeNote.toLowerCase().includes('optional'),
+    'boss/special documented as outside daily caps'
+  );
 
   // 12. Local-only / privacy assumptions (static)
   assert(!SAFETY_COPY.disclaimer.toLowerCase().includes('upload'), 'no upload language');
