@@ -994,7 +994,7 @@ CREATE TABLE settings (
        WHERE hunter_id = 1`
     );
 
-    // Demo PIN for admin UI shell (plain for now; hash later)
+    // Local Admin gate seed (plain text — not production auth). Do not change for existing installs.
     await db.runAsync(
       `UPDATE settings SET admin_pin_hash = ? WHERE id = 1`,
       '1234'

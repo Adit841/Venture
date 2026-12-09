@@ -1,4 +1,3 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
@@ -21,6 +20,7 @@ import {
   type SpecialQuestEngineError,
 } from '@/game/special-quest-engine';
 import type { CompleteQuestInput, CompleteQuestResult } from '@/game/types';
+import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import type {
   DailyQuest,
   SpecialQuest,
@@ -39,32 +39,35 @@ export function useQuestBoard() {
   const questInflight = useRef(new Set<number>());
   const objectiveInflight = useRef(new Set<number>());
   const specialInflight = useRef(new Set<number>());
+  const hasLoadedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!hasLoadedRef.current) {
+        setLoading(true);
+      }
       setError(null);
       const db = await getDatabase();
-      const [nextQuests, nextBoss, nextSpecials, nextAttempts, nextWorkload] =
-        await Promise.all([
-          getTodayQuests(db),
-          ensureWeeklyBossState(db),
-          listAvailableSpecialQuests(db),
-          listSpecialQuestAttempts(db),
-          getWorkloadSnapshot(db),
-        ]);
+      // Sequential writers first — expo-sqlite cannot nest/parallelize transactions
+      // on one connection (Promise.all previously raced getTodayQuests + boss ensure).
+      const nextQuests = await getTodayQuests(db);
+      // getTodayQuests already ensured weekly boss state; reuse that result.
+      const nextBoss = await ensureWeeklyBossState(db);
+      const nextSpecials = await listAvailableSpecialQuests(db);
+      const nextAttempts = await listSpecialQuestAttempts(db);
+      const nextWorkload = await getWorkloadSnapshot(db);
       setQuests(nextQuests);
       setBoss(nextBoss);
       setSpecials(nextSpecials);
       setSpecialAttempts(nextAttempts);
       setWorkload(nextWorkload);
+      hasLoadedRef.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quest board');
     } finally {
       setLoading(false);
     }
   }, []);
-
   const completeQuest = useCallback(
     async (
       questId: number,
@@ -153,11 +156,7 @@ export function useQuestBoard() {
     [refresh]
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh])
-  );
+  useScreenRefresh(refresh);
 
   const completedCount = quests.filter(
     (q) => q.status === 'completed' || q.status === 'approved'

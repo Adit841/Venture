@@ -113,5 +113,8 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 12,
     textAlign: 'center',
+    lineHeight: 18,
+    paddingHorizontal: Spacing.two,
+    maxWidth: '100%',
   },
 });

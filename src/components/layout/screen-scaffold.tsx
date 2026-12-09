@@ -1,17 +1,29 @@
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomTabInset, MaxContentWidth, SystemColors } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth } from '@/constants/theme';
 import { useResponsive } from '@/hooks/use-responsive';
 
 type ScreenScaffoldProps = {
   children: ReactNode;
   scroll?: boolean;
+  /** Enable when the screen has TextInputs (Admin PIN / forms). */
+  keyboardAware?: boolean;
 };
 
 /** Consistent mobile-safe padding + max width for every screen. */
-export function ScreenScaffold({ children, scroll = true }: ScreenScaffoldProps) {
+export function ScreenScaffold({
+  children,
+  scroll = true,
+  keyboardAware = false,
+}: ScreenScaffoldProps) {
   const { contentPaddingX, contentPaddingTop, sectionGap } = useResponsive();
 
   const contentStyle = {
@@ -22,18 +34,30 @@ export function ScreenScaffold({ children, scroll = true }: ScreenScaffoldProps)
     gap: sectionGap,
   };
 
+  const body = scroll ? (
+    <ScrollView
+      contentContainerStyle={contentStyle}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag">
+      {children}
+    </ScrollView>
+  ) : (
+    <View style={[styles.flex, contentStyle]}>{children}</View>
+  );
+
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.safe} edges={['top']}>
-        {scroll ? (
-          <ScrollView
-            contentContainerStyle={contentStyle}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
+        {keyboardAware ? (
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
+            {body}
+          </KeyboardAvoidingView>
         ) : (
-          <View style={[styles.flex, contentStyle]}>{children}</View>
+          body
         )}
       </SafeAreaView>
     </View>

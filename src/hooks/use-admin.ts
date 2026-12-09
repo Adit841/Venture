@@ -1,4 +1,3 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
@@ -16,6 +15,7 @@ import {
   updateAdminRestDay,
   verifyAdminPin,
 } from '@/db/queries';
+import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import {
   approveBoss,
   createBossConfig,
@@ -135,9 +135,13 @@ export function useAdmin() {
   const bossApprovalInflight = useRef(new Set<number>());
   const specialApprovalInflight = useRef(new Set<number>());
   const shieldInflight = useRef(new Set<string>());
+  const hasLoadedRef = useRef(false);
+  const unlockedRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     try {
       const db = await getDatabase();
       const [
@@ -200,6 +204,7 @@ export function useAdmin() {
       setFailedDates(nextFailedDates);
       setHunterGold(nextGold);
       setDailyCapsState(nextDailyCaps);
+      hasLoadedRef.current = true;
     } finally {
       setLoading(false);
     }
@@ -212,10 +217,12 @@ export function useAdmin() {
       if (!ok) {
         setPinError('Invalid PIN');
         setUnlocked(false);
+        unlockedRef.current = false;
         return false;
       }
       setPinError(null);
       setUnlocked(true);
+      unlockedRef.current = true;
       await refresh();
       return true;
     },
@@ -224,6 +231,7 @@ export function useAdmin() {
 
   const lock = useCallback(() => {
     setUnlocked(false);
+    unlockedRef.current = false;
     setPinError(null);
     setRewardActionError(null);
     setRankActionError(null);
@@ -611,12 +619,12 @@ export function useAdmin() {
     [refresh]
   );
 
-  useFocusEffect(
+  useScreenRefresh(
     useCallback(() => {
-      if (unlocked) {
+      if (unlockedRef.current) {
         void refresh();
       }
-    }, [unlocked, refresh])
+    }, [refresh])
   );
 
   return {

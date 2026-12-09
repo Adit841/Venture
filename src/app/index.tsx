@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 14,
     fontWeight: '700',
-    letterSpacing: 4,
+    letterSpacing: 2,
   },
   subheading: {
     color: SystemColors.textSecondary,

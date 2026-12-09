@@ -273,55 +273,6 @@ type QuestLogRow = DailyQuestRow & {
   completed_at: string | null;
 };
 
-function daysAgoIsoDate(days: number): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - days);
-  return date.toISOString().slice(0, 10);
-}
-
-/** UI demo seed — fills daily archive rows if the log is empty. Bosses are admin-configured. */
-export async function ensureQuestLogDemoData(db: SQLiteDatabase): Promise<void> {
-  const history = await db.getFirstAsync<{ total: number }>(
-    `SELECT COUNT(*) AS total FROM quest_instance
-     WHERE status IN ('completed', 'missed', 'approved')`
-  );
-
-  if ((history?.total ?? 0) === 0) {
-    const templates = await db.getAllAsync<{ id: number }>(
-      'SELECT id FROM quest_template ORDER BY id ASC'
-    );
-    const yesterday = daysAgoIsoDate(1);
-    const twoDaysAgo = daysAgoIsoDate(2);
-
-    if (templates[0]) {
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'completed', NULL, ?)`,
-        templates[0].id,
-        yesterday,
-        `${yesterday}T08:30:00.000Z`
-      );
-    }
-    if (templates[1]) {
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'missed', NULL, NULL)`,
-        templates[1].id,
-        yesterday
-      );
-    }
-    if (templates[2]) {
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'completed', NULL, ?)`,
-        templates[2].id,
-        twoDaysAgo,
-        `${twoDaysAgo}T19:10:00.000Z`
-      );
-    }
-  }
-}
-
 export async function getQuestLogEntries(db: SQLiteDatabase): Promise<QuestLogEntry[]> {
   const rows = await db.getAllAsync<QuestLogRow>(
     `SELECT
@@ -368,55 +319,6 @@ const PB_LABELS: Record<string, string> = {
   run_1km_seconds: '1km Run',
 };
 
-export async function ensureProgressDemoData(db: SQLiteDatabase): Promise<void> {
-  const pbCount = await db.getFirstAsync<{ total: number }>(
-    `SELECT COUNT(*) AS total FROM personal_best`
-  );
-
-  if ((pbCount?.total ?? 0) === 0) {
-    const today = getLocalDateString();
-    await db.runAsync(
-      `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
-      'pushups',
-      12,
-      today
-    );
-    await db.runAsync(
-      `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
-      'plank_seconds',
-      25,
-      today
-    );
-    await db.runAsync(
-      `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
-      'run_1km_seconds',
-      420,
-      today
-    );
-  }
-
-  await db.runAsync(
-    `UPDATE settings SET admin_pin_hash = COALESCE(admin_pin_hash, ?) WHERE id = 1`,
-    '1234'
-  );
-
-  const stats = await db.getFirstAsync<{ str: number }>(
-    'SELECT str FROM stats WHERE hunter_id = 1'
-  );
-  if ((stats?.str ?? 1) <= 1) {
-    await db.runAsync(
-      `UPDATE stats
-       SET str = 3, agi = 2, vit = 3, intel = 2, discipline = 2
-       WHERE hunter_id = 1`
-    );
-    await db.runAsync(
-      `UPDATE hunter
-       SET streak = 2, longest_streak = 4, xp = 35
-       WHERE id = 1`
-    );
-  }
-}
-
 export async function getProgressSnapshot(db: SQLiteDatabase): Promise<ProgressSnapshot | null> {
   const hunterRow = await db.getFirstAsync<HunterRow>('SELECT * FROM hunter WHERE id = 1');
   const statsRow = await db.getFirstAsync<StatsRow>('SELECT * FROM stats WHERE hunter_id = 1');
@@ -459,32 +361,8 @@ export async function getProgressSnapshot(db: SQLiteDatabase): Promise<ProgressS
      WHERE qi.status IN ('completed', 'approved')`
   );
 
-  // UI chart series — synthetic growth toward current stats for frontend preview
+  // Live snapshot only — no fabricated historical series.
   const statHistory = [
-    {
-      label: 'D-6',
-      str: Math.max(1, stats.str - 2),
-      agi: Math.max(1, stats.agi - 1),
-      vit: Math.max(1, stats.vit - 2),
-      int: Math.max(1, stats.int - 1),
-      discipline: Math.max(1, stats.discipline - 1),
-    },
-    {
-      label: 'D-4',
-      str: Math.max(1, stats.str - 1),
-      agi: Math.max(1, stats.agi - 1),
-      vit: Math.max(1, stats.vit - 1),
-      int: stats.int,
-      discipline: Math.max(1, stats.discipline - 1),
-    },
-    {
-      label: 'D-2',
-      str: stats.str,
-      agi: stats.agi,
-      vit: Math.max(1, stats.vit - 1),
-      int: stats.int,
-      discipline: stats.discipline,
-    },
     {
       label: 'Now',
       str: stats.str,
@@ -557,11 +435,23 @@ export async function getHunterGold(db: SQLiteDatabase): Promise<number> {
   return Number.isFinite(gold) ? gold : 0;
 }
 
+/**
+ * Local Admin gate only — PIN is stored as plain text in settings.admin_pin_hash.
+ * Not production-grade auth. Missing PIN fails closed (no silent default).
+ */
 export async function verifyAdminPin(db: SQLiteDatabase, pin: string): Promise<boolean> {
+  const trimmed = pin.trim();
+  if (!trimmed) {
+    return false;
+  }
   const row = await db.getFirstAsync<{ admin_pin_hash: string | null }>(
     'SELECT admin_pin_hash FROM settings WHERE id = 1'
   );
-  return (row?.admin_pin_hash ?? '1234') === pin;
+  const stored = row?.admin_pin_hash?.trim() ?? '';
+  if (!stored) {
+    return false;
+  }
+  return stored === trimmed;
 }
 
 export async function getQuestTemplates(db: SQLiteDatabase): Promise<QuestTemplate[]> {

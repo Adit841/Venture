@@ -26,6 +26,9 @@ export function LogSegmentedTabs({ active, onChange }: LogSegmentedTabsProps) {
           <Pressable
             key={tab.key}
             onPress={() => onChange(tab.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            accessibilityLabel={`${tab.label} log`}
             style={[styles.tab, selected && styles.tabActive]}>
             <Text
               numberOfLines={1}

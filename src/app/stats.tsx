@@ -59,7 +59,7 @@ export default function StatsScreen() {
           </View>
 
           <View style={[styles.panel, isPhone && styles.panelPhone]}>
-            <Text style={styles.panelTitle}>STAT GROWTH</Text>
+            <Text style={styles.panelTitle}>CURRENT STAT LEVELS</Text>
             <View style={styles.metricTabs}>
               {STAT_KEYS.map((key) => (
                 <Pressable
@@ -127,7 +127,14 @@ const styles = StyleSheet.create({
   subheading: { color: SystemColors.textSecondary, fontSize: 15, lineHeight: 22 },
   centerBox: { minHeight: 140, alignItems: 'center', justifyContent: 'center', gap: 8 },
   systemMsg: { color: SystemColors.textSecondary, fontFamily: Fonts.mono, fontSize: 12 },
-  errorMsg: { color: SystemColors.danger, fontFamily: Fonts.mono, fontSize: 12 },
+  errorMsg: {
+    color: SystemColors.danger,
+    fontFamily: Fonts.mono,
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 18,
+    paddingHorizontal: Spacing.two,
+  },
   metricsRow: { flexDirection: 'row', gap: Spacing.two },
   metricsRowPhone: { gap: 8 },
   metricCard: {

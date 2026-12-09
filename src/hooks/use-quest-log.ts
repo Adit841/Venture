@@ -1,9 +1,9 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
-import { ensureQuestLogDemoData, getQuestLogEntries, getWeeklyBosses } from '@/db/queries';
+import { getQuestLogEntries, getWeeklyBosses } from '@/db/queries';
 import { listSpecialQuestAttempts } from '@/game/special-quest-engine';
+import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import type { QuestLogEntry, SpecialQuestAttempt, WeeklyBoss } from '@/types/hunter';
 
 export function useQuestLog() {
@@ -12,21 +12,23 @@ export function useQuestLog() {
   const [specialAttempts, setSpecialAttempts] = useState<SpecialQuestAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const hasLoadedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!hasLoadedRef.current) {
+        setLoading(true);
+      }
       setError(null);
       const db = await getDatabase();
-      await ensureQuestLogDemoData(db);
-      const [nextEntries, nextBosses, nextSpecials] = await Promise.all([
-        getQuestLogEntries(db),
-        getWeeklyBosses(db),
-        listSpecialQuestAttempts(db),
-      ]);
+      // getWeeklyBosses may write (ensureWeeklyBossState) — keep DB work sequential.
+      const nextBosses = await getWeeklyBosses(db);
+      const nextEntries = await getQuestLogEntries(db);
+      const nextSpecials = await listSpecialQuestAttempts(db);
       setEntries(nextEntries);
       setBosses(nextBosses);
       setSpecialAttempts(nextSpecials);
+      hasLoadedRef.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quest log');
     } finally {
@@ -34,11 +36,7 @@ export function useQuestLog() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh])
-  );
+  useScreenRefresh(refresh);
 
   return { entries, bosses, specialAttempts, loading, error, refresh };
 }

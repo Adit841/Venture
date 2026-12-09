@@ -1,25 +1,30 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { getDatabase } from '@/db/client';
 import { getTodayQuests } from '@/db/queries';
 import { completeQuest as completeQuestEngine } from '@/game/quest-engine';
 import type { CompleteQuestInput, CompleteQuestResult } from '@/game/types';
+import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import type { DailyQuest } from '@/types/hunter';
 
+/** Legacy daily-only hook. Prefer `useQuestBoard` for the Quests screen. */
 export function useTodayQuests() {
   const [quests, setQuests] = useState<DailyQuest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const inflight = useRef(new Set<number>());
+  const hasLoadedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!hasLoadedRef.current) {
+        setLoading(true);
+      }
       setError(null);
       const db = await getDatabase();
       const next = await getTodayQuests(db);
       setQuests(next);
+      hasLoadedRef.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quests');
     } finally {
@@ -55,23 +60,7 @@ export function useTodayQuests() {
     [refresh]
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh])
-  );
+  useScreenRefresh(refresh);
 
-  const completedCount = quests.filter(
-    (q) => q.status === 'completed' || q.status === 'approved'
-  ).length;
-
-  return {
-    quests,
-    loading,
-    error,
-    refresh,
-    completeQuest,
-    completedCount,
-    totalCount: quests.length,
-  };
+  return { quests, loading, error, refresh, completeQuest };
 }

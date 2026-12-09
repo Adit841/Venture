@@ -196,7 +196,7 @@ export default function AdminScreen() {
   };
 
   return (
-    <ScreenScaffold>
+    <ScreenScaffold keyboardAware>
       <Text style={styles.heading}>[ ADMIN MODE ]</Text>
       <Text style={styles.subheading}>PIN-protected System control panel.</Text>
 
@@ -212,14 +212,24 @@ export default function AdminScreen() {
             placeholder="••••"
             placeholderTextColor={SystemColors.textMuted}
             style={styles.pinInput}
+            accessibilityLabel="Admin PIN"
+            accessibilityHint="Enter the local parent PIN to unlock Admin"
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void unlock(pin);
+            }}
           />
           {pinError && <Text style={styles.errorMsg}>{pinError}</Text>}
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Unlock Admin"
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
             onPress={() => unlock(pin)}>
             <Text style={styles.primaryBtnText}>UNLOCK SYSTEM</Text>
           </Pressable>
-          <Text style={styles.hint}>Demo PIN for UI shell: 1234</Text>
+          <Text style={styles.hint}>
+            Local parent gate only — not encrypted auth. Fresh installs use default PIN 1234.
+          </Text>
         </View>
       )}
 
@@ -227,7 +237,11 @@ export default function AdminScreen() {
         <>
           <View style={styles.toolbar}>
             <Text style={styles.unlocked}>ACCESS GRANTED</Text>
-            <Pressable onPress={lock} hitSlop={8}>
+            <Pressable
+              onPress={lock}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Lock Admin">
               <Text style={styles.lockBtn}>LOCK</Text>
             </Pressable>
           </View>

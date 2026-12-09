@@ -71,6 +71,9 @@ export default function ShopScreen() {
                   ) : null}
                   <Pressable
                     disabled={disabled}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled }}
+                    accessibilityLabel={`Request ${reward.title} for ${reward.goldCost} gold`}
                     onPress={() => {
                       void request(reward.id);
                     }}
@@ -230,6 +233,13 @@ const styles = StyleSheet.create({
   requestStatus: { fontFamily: Fonts.mono, fontSize: 11, fontWeight: '700', letterSpacing: 1 },
   centerBox: { minHeight: 120, alignItems: 'center', justifyContent: 'center', gap: 8 },
   systemMsg: { color: SystemColors.textSecondary, fontFamily: Fonts.mono, fontSize: 12 },
-  errorMsg: { color: SystemColors.danger, fontFamily: Fonts.mono, fontSize: 12 },
+  errorMsg: {
+    color: SystemColors.danger,
+    fontFamily: Fonts.mono,
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 18,
+    paddingHorizontal: Spacing.two,
+  },
   pressed: { opacity: 0.85 },
 });
