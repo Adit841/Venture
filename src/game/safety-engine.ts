@@ -1,6 +1,7 @@
 import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 
 import {
+  ADMIN_QUEST_REWARD,
   DEFAULT_DAILY_CAPS,
   EXERCISE_BENCHMARK_LIMITS,
   REWARD_CAPS,
@@ -9,8 +10,8 @@ import {
   type DailyCaps,
 } from '@/constants/safety';
 import { getRestDaySetting } from '@/game/daily-rollover-engine';
-import { parseQuestPayout } from '@/game/progression-engine';
-import type { QuestCategory } from '@/types/hunter';
+import { parseQuestPayout, parseStatRewards } from '@/game/progression-engine';
+import type { ProofType, QuestCategory } from '@/types/hunter';
 import { getLocalDateString, getLocalIsoWeekday } from '@/utils/local-date';
 
 export type SafetyEngineErrorCode =
@@ -287,6 +288,152 @@ export function validateSafeRewards(
     return err('unsafe_rewards', `Gold cannot exceed ${REWARD_CAPS.goldMax}`);
   }
   return { ok: true };
+}
+
+/**
+ * Admin daily-quest XP/Gold: integer multiples of 5 between 5 and 100 inclusive.
+ */
+export function validateAdminQuestRewards(
+  xp: number,
+  gold: number
+): { ok: true; xp: number; gold: number } | SafetyEngineError {
+  const payout = parseQuestPayout(xp, gold);
+  if (!payout.ok) {
+    return err('unsafe_rewards', payout.message);
+  }
+  const { min, max, step } = ADMIN_QUEST_REWARD;
+  if (payout.xp < min || payout.xp > max || payout.xp % step !== 0) {
+    return err(
+      'unsafe_rewards',
+      `XP must be a multiple of ${step} between ${min} and ${max}`
+    );
+  }
+  if (payout.gold < min || payout.gold > max || payout.gold % step !== 0) {
+    return err(
+      'unsafe_rewards',
+      `Gold must be a multiple of ${step} between ${min} and ${max}`
+    );
+  }
+  return { ok: true, xp: payout.xp, gold: payout.gold };
+}
+
+const QUEST_CATEGORIES: QuestCategory[] = ['physical', 'intelligence', 'discipline'];
+
+function isQuestCategory(value: string): value is QuestCategory {
+  return (QUEST_CATEGORIES as string[]).includes(value);
+}
+
+function isProofType(value: string): value is ProofType {
+  return value === 'none' || value === 'photo' || value === 'video' || value === 'note';
+}
+
+function defaultStatRewardsForCategory(category: QuestCategory): string {
+  switch (category) {
+    case 'physical':
+      return JSON.stringify({ str: 1 });
+    case 'intelligence':
+      return JSON.stringify({ int: 1 });
+    case 'discipline':
+      return JSON.stringify({ discipline: 1 });
+  }
+}
+
+export type CreateQuestTemplateInput = {
+  title: string;
+  description?: string;
+  category: QuestCategory;
+  xp: number;
+  gold: number;
+  targetValue?: number;
+  unit?: string;
+  timerSeconds?: number | null;
+  proofType?: ProofType;
+  /** Optional JSON object; defaults from category when omitted. */
+  statRewards?: string;
+  active?: boolean;
+};
+
+/**
+ * Create a daily quest template from Admin.
+ * History is never rewritten — new templates only affect future assignments.
+ */
+export async function createQuestTemplate(
+  db: SQLiteDatabase,
+  input: CreateQuestTemplateInput
+): Promise<
+  | { ok: true; kind: 'created'; templateId: number }
+  | SafetyEngineError
+> {
+  const title = input.title?.trim() ?? '';
+  const description = input.description?.trim() ?? '';
+  const textOk = validateSafeText(title, description);
+  if (!textOk.ok) return textOk;
+
+  if (!isQuestCategory(input.category)) {
+    return err('invalid_input', 'Category must be physical, intelligence, or discipline');
+  }
+
+  const rewards = validateAdminQuestRewards(input.xp, input.gold);
+  if (!rewards.ok) return rewards;
+
+  const proofType = input.proofType ?? 'none';
+  if (!isProofType(proofType)) {
+    return err('invalid_input', 'Invalid proof type');
+  }
+
+  const targetValue = input.targetValue ?? 1;
+  if (!Number.isInteger(targetValue) || targetValue < 1 || targetValue > 10_000) {
+    return err('invalid_input', 'Target value must be an integer from 1–10000');
+  }
+
+  const unit = (input.unit ?? 'times').trim();
+  if (!unit) {
+    return err('invalid_input', 'Unit is required');
+  }
+  if (unit.length > 40) {
+    return err('invalid_input', 'Unit max 40 characters');
+  }
+
+  if (input.category === 'physical') {
+    const benchmark = validateExerciseBenchmark(targetValue, unit);
+    if (!benchmark.ok) return benchmark;
+  }
+
+  let timerSeconds: number | null = input.timerSeconds ?? null;
+  if (timerSeconds != null) {
+    if (!Number.isInteger(timerSeconds) || timerSeconds < 0 || timerSeconds > 5400) {
+      return err('invalid_input', 'Timer seconds must be 0–5400 (or empty)');
+    }
+    if (timerSeconds === 0) {
+      timerSeconds = null;
+    }
+  }
+
+  const statRewardsRaw = input.statRewards ?? defaultStatRewardsForCategory(input.category);
+  const stats = parseStatRewards(statRewardsRaw);
+  if (!stats.ok) {
+    return err('invalid_input', stats.message);
+  }
+
+  const insert = await db.runAsync(
+    `INSERT INTO quest_template
+      (title, description, category, stat_rewards, xp, gold, target_value, unit,
+       timer_seconds, proof_type, daily_cap, active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    title,
+    description,
+    input.category,
+    statRewardsRaw,
+    rewards.xp,
+    rewards.gold,
+    targetValue,
+    unit,
+    timerSeconds,
+    proofType,
+    input.active === false ? 0 : 1
+  );
+
+  return { ok: true, kind: 'created', templateId: Number(insert.lastInsertRowId) };
 }
 
 export function validateSafeText(

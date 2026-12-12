@@ -67,3 +67,28 @@ export const REWARD_CAPS = {
   xpMax: 500,
   goldMax: 200,
 } as const;
+
+/**
+ * Admin-created daily quest XP / Gold: multiples of 5 from 5–100 inclusive.
+ * Stricter than REWARD_CAPS so parents pick from a fixed, kid-safe ladder.
+ */
+export const ADMIN_QUEST_REWARD = {
+  min: 5,
+  max: 100,
+  step: 5,
+  defaultXp: 20,
+  defaultGold: 5,
+} as const;
+
+/** Fixed picker values for Admin quest create (5, 10, …, 100). */
+export function adminQuestRewardOptions(): number[] {
+  const values: number[] = [];
+  for (
+    let value = ADMIN_QUEST_REWARD.min;
+    value <= ADMIN_QUEST_REWARD.max;
+    value += ADMIN_QUEST_REWARD.step
+  ) {
+    values.push(value);
+  }
+  return values;
+}

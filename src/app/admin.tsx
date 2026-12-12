@@ -13,9 +13,11 @@ import {
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { ProofPreview } from '@/components/quests/proof-preview';
 import {
+  ADMIN_QUEST_REWARD,
   BODYWEIGHT_EXERCISE_CATALOGUE,
   SAFETY_COPY,
   WORKLOAD_LIMITS,
+  adminQuestRewardOptions,
 } from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { ISO_WEEKDAYS } from '@/constants/weekdays';
@@ -25,6 +27,7 @@ import type {
   AdminPanel,
   BossObjectiveType,
   ProofType,
+  QuestCategory,
   Rank,
   RankRequirement,
   RankTrialType,
@@ -64,6 +67,8 @@ const PANELS: { key: AdminPanel; label: string; short: string }[] = [
 const TRIAL_TYPES: RankTrialType[] = ['reps', 'duration', 'quest', 'custom'];
 const OBJECTIVE_TYPES: BossObjectiveType[] = ['quest_template', 'benchmark', 'custom'];
 const PROOF_TYPES: ProofType[] = ['none', 'photo', 'video', 'note'];
+const QUEST_CATEGORIES: QuestCategory[] = ['physical', 'intelligence', 'discipline'];
+const QUEST_REWARD_OPTIONS = adminQuestRewardOptions();
 
 export default function AdminScreen() {
   const {
@@ -106,6 +111,7 @@ export default function AdminScreen() {
     saveBossConfig,
     saveSpecialQuest,
     toggleSpecialQuest,
+    addQuestTemplate,
     toggleQuestTemplate,
     resolveRankTrial,
     saveRankRequirement,
@@ -162,6 +168,16 @@ export default function AdminScreen() {
   const [specialRequiresApproval, setSpecialRequiresApproval] = useState(false);
   const [specialMaxCompletions, setSpecialMaxCompletions] = useState('1');
   const [editingSpecialId, setEditingSpecialId] = useState<number | null>(null);
+
+  const [questTitle, setQuestTitle] = useState('');
+  const [questDescription, setQuestDescription] = useState('');
+  const [questCategory, setQuestCategory] = useState<QuestCategory>('discipline');
+  const [questTarget, setQuestTarget] = useState('1');
+  const [questUnit, setQuestUnit] = useState('times');
+  const [questTimerMinutes, setQuestTimerMinutes] = useState('');
+  const [questProofType, setQuestProofType] = useState<ProofType>('none');
+  const [questXp, setQuestXp] = useState<number>(ADMIN_QUEST_REWARD.defaultXp);
+  const [questGold, setQuestGold] = useState<number>(ADMIN_QUEST_REWARD.defaultGold);
   const [capsDraft, setCapsDraft] = useState<{
     physical: string;
     minutes: string;
@@ -292,9 +308,164 @@ export default function AdminScreen() {
               {safetyActionError ? (
                 <Text style={styles.errorMsg}>[ SAFETY ] {safetyActionError}</Text>
               ) : null}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Create daily quest</Text>
+                <Text style={styles.cardDesc}>
+                  Pick XP and Gold in steps of {ADMIN_QUEST_REWARD.step} ({ADMIN_QUEST_REWARD.min}–
+                  {ADMIN_QUEST_REWARD.max}). Active templates can appear on future daily boards.
+                  {` ${SAFETY_COPY.bodyweightOnly}`}
+                </Text>
+                <TextInput
+                  value={questTitle}
+                  onChangeText={setQuestTitle}
+                  placeholder="Quest title"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={questDescription}
+                  onChangeText={setQuestDescription}
+                  placeholder="Description"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <Text style={styles.hint}>Category</Text>
+                <View style={styles.rowGap}>
+                  {QUEST_CATEGORIES.map((category) => (
+                    <Pressable
+                      key={category}
+                      style={[
+                        styles.secondaryBtn,
+                        questCategory === category && styles.weekdayChipActive,
+                      ]}
+                      onPress={() => setQuestCategory(category)}>
+                      <Text style={styles.secondaryBtnText}>{category.toUpperCase()}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <TextInput
+                  value={questTarget}
+                  onChangeText={setQuestTarget}
+                  keyboardType="number-pad"
+                  placeholder="Target value (e.g. 20)"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={questUnit}
+                  onChangeText={setQuestUnit}
+                  placeholder="Unit (reps, seconds, times…)"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <TextInput
+                  value={questTimerMinutes}
+                  onChangeText={setQuestTimerMinutes}
+                  keyboardType="number-pad"
+                  placeholder="Optional timer minutes"
+                  placeholderTextColor={SystemColors.textMuted}
+                  style={styles.fieldInput}
+                />
+                <Text style={styles.hint}>Proof type</Text>
+                <View style={styles.rowGap}>
+                  {PROOF_TYPES.map((type) => (
+                    <Pressable
+                      key={type}
+                      style={[
+                        styles.secondaryBtn,
+                        questProofType === type && styles.weekdayChipActive,
+                      ]}
+                      onPress={() => setQuestProofType(type)}>
+                      <Text style={styles.secondaryBtnText}>{type.toUpperCase()}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.hint}>
+                  XP reward · {questXp} XP ({ADMIN_QUEST_REWARD.min}–{ADMIN_QUEST_REWARD.max}, ×
+                  {ADMIN_QUEST_REWARD.step})
+                </Text>
+                <View style={styles.weekdayGrid}>
+                  {QUEST_REWARD_OPTIONS.map((value) => (
+                    <Pressable
+                      key={`xp-${value}`}
+                      onPress={() => setQuestXp(value)}
+                      style={[
+                        styles.weekdayChip,
+                        questXp === value && styles.weekdayChipActive,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.weekdayChipText,
+                          questXp === value && styles.weekdayChipTextActive,
+                        ]}>
+                        {value}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.hint}>
+                  Gold reward · {questGold} G ({ADMIN_QUEST_REWARD.min}–{ADMIN_QUEST_REWARD.max}, ×
+                  {ADMIN_QUEST_REWARD.step})
+                </Text>
+                <View style={styles.weekdayGrid}>
+                  {QUEST_REWARD_OPTIONS.map((value) => (
+                    <Pressable
+                      key={`gold-${value}`}
+                      onPress={() => setQuestGold(value)}
+                      style={[
+                        styles.weekdayChip,
+                        questGold === value && styles.weekdayChipActive,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.weekdayChipText,
+                          questGold === value && styles.weekdayChipTextActive,
+                        ]}>
+                        {value}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Pressable
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    const minutes = questTimerMinutes.trim();
+                    const timerSeconds =
+                      minutes === ''
+                        ? null
+                        : Number.isInteger(Number(minutes))
+                          ? Number(minutes) * 60
+                          : Number.NaN;
+                    void addQuestTemplate({
+                      title: questTitle,
+                      description: questDescription,
+                      category: questCategory,
+                      xp: questXp,
+                      gold: questGold,
+                      targetValue: Number(questTarget),
+                      unit: questUnit,
+                      timerSeconds,
+                      proofType: questProofType,
+                    }).then((result) => {
+                      if (result.ok) {
+                        setQuestTitle('');
+                        setQuestDescription('');
+                        setQuestCategory('discipline');
+                        setQuestTarget('1');
+                        setQuestUnit('times');
+                        setQuestTimerMinutes('');
+                        setQuestProofType('none');
+                        setQuestXp(ADMIN_QUEST_REWARD.defaultXp);
+                        setQuestGold(ADMIN_QUEST_REWARD.defaultGold);
+                      }
+                    });
+                  }}>
+                  <Text style={styles.primaryBtnText}>CREATE QUEST</Text>
+                </Pressable>
+              </View>
+
               <Text style={styles.note}>
                 Daily quest templates. Deactivate to stop new assignments — history stays intact.
-                {` ${SAFETY_COPY.bodyweightOnly}`}
               </Text>
               <Text style={styles.hint}>
                 Catalogue: {BODYWEIGHT_EXERCISE_CATALOGUE.map((item) => item.label).join(' · ')}
@@ -309,7 +480,7 @@ export default function AdminScreen() {
                   </View>
                   <Text style={styles.cardMeta}>
                     {template.category.toUpperCase()} · {template.targetValue} {template.unit} · +
-                    {template.xp} XP · id {template.id}
+                    {template.xp} XP · +{template.gold} G · id {template.id}
                     {template.timerSeconds != null
                       ? ` · ~${Math.ceil(template.timerSeconds / 60)} min`
                       : ''}

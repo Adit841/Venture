@@ -4,11 +4,13 @@
  */
 import { RANK_BENCHMARK_LIMITS } from '../src/constants/ranks';
 import {
+  ADMIN_QUEST_REWARD,
   DEFAULT_DAILY_CAPS,
   EXERCISE_BENCHMARK_LIMITS,
   REWARD_CAPS,
   SAFETY_COPY,
   WORKLOAD_LIMITS,
+  adminQuestRewardOptions,
 } from '../src/constants/safety';
 import {
   ensureTodayQuests,
@@ -21,6 +23,7 @@ import {
   selectTemplatesWithinWorkload,
   setDailyCaps,
   setQuestTemplateActive,
+  validateAdminQuestRewards,
   validateDailyCapsInput,
   validateExerciseBenchmark,
   validateSafeRewards,
@@ -223,6 +226,18 @@ async function main() {
   assert(validateSafeRewards(REWARD_CAPS.xpMax, 10).ok === true, 'xp at cap ok');
   assert(validateSafeRewards(REWARD_CAPS.xpMax + 1, 10).ok === false, 'xp over cap blocked');
   assert(validateSafeRewards(10, REWARD_CAPS.goldMax + 1).ok === false, 'gold over cap blocked');
+
+  assert(adminQuestRewardOptions().length === 20, 'admin quest reward ladder has 20 steps');
+  assert(adminQuestRewardOptions()[0] === ADMIN_QUEST_REWARD.min, 'reward ladder starts at min');
+  assert(
+    adminQuestRewardOptions().at(-1) === ADMIN_QUEST_REWARD.max,
+    'reward ladder ends at max'
+  );
+  assert(validateAdminQuestRewards(20, 5).ok === true, 'admin quest rewards 20/5 ok');
+  assert(validateAdminQuestRewards(100, 100).ok === true, 'admin quest rewards at max ok');
+  assert(validateAdminQuestRewards(4, 10).ok === false, 'xp below min blocked');
+  assert(validateAdminQuestRewards(10, 7).ok === false, 'non-multiple gold blocked');
+  assert(validateAdminQuestRewards(105, 10).ok === false, 'xp over admin max blocked');
 
   // 1–3. Workload selection (engine, no UI)
   const selection = selectTemplatesWithinWorkload(

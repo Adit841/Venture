@@ -51,9 +51,11 @@ import {
 } from '@/game/reward-engine';
 import type { DailyCaps } from '@/constants/safety';
 import {
+  createQuestTemplate,
   getDailyCaps,
   setDailyCaps,
   setQuestTemplateActive,
+  type CreateQuestTemplateInput,
   type SafetyEngineError,
 } from '@/game/safety-engine';
 import {
@@ -579,6 +581,23 @@ export function useAdmin() {
     [refresh]
   );
 
+  const addQuestTemplate = useCallback(
+    async (
+      input: CreateQuestTemplateInput
+    ): Promise<{ ok: true; templateId: number } | SafetyEngineError> => {
+      const db = await getDatabase();
+      const result = await createQuestTemplate(db, input);
+      if (result.ok) {
+        setSafetyActionError(null);
+        await refresh();
+        return { ok: true, templateId: result.templateId };
+      }
+      setSafetyActionError(result.message);
+      return result;
+    },
+    [refresh]
+  );
+
   const toggleQuestTemplate = useCallback(
     async (templateId: number, active: boolean) => {
       const db = await getDatabase();
@@ -668,6 +687,7 @@ export function useAdmin() {
     saveBossConfig,
     saveSpecialQuest,
     toggleSpecialQuest,
+    addQuestTemplate,
     toggleQuestTemplate,
     resolveRankTrial,
     saveRankRequirement,
