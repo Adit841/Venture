@@ -11,7 +11,7 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Status</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
+          src={require('@/assets/images/tabIcons/status.png')}
           renderingMode="template"
         />
       </NativeTabs.Trigger>
@@ -19,7 +19,7 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="quests">
         <NativeTabs.Trigger.Label>Quests</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
+          src={require('@/assets/images/tabIcons/quests.png')}
           renderingMode="template"
         />
       </NativeTabs.Trigger>
@@ -27,7 +27,7 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="log">
         <NativeTabs.Trigger.Label>Log</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
+          src={require('@/assets/images/tabIcons/log.png')}
           renderingMode="template"
         />
       </NativeTabs.Trigger>
@@ -35,7 +35,7 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="stats">
         <NativeTabs.Trigger.Label>Stats</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
+          src={require('@/assets/images/tabIcons/stats.png')}
           renderingMode="template"
         />
       </NativeTabs.Trigger>
@@ -43,7 +43,7 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="shop">
         <NativeTabs.Trigger.Label>Shop</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
+          src={require('@/assets/images/tabIcons/shop.png')}
           renderingMode="template"
         />
       </NativeTabs.Trigger>
@@ -51,7 +51,7 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="admin">
         <NativeTabs.Trigger.Label>Admin</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
+          src={require('@/assets/images/tabIcons/admin.png')}
           renderingMode="template"
         />
       </NativeTabs.Trigger>

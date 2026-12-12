@@ -8,16 +8,17 @@ import {
 } from 'expo-router/ui';
 import { Pressable, View, StyleSheet, Text } from 'react-native';
 
+import { TAB_ICONS } from '@/components/icons/tab-icons';
 import { Fonts, SystemColors } from '@/constants/theme';
 import { useResponsive } from '@/hooks/use-responsive';
 
 const TABS = [
-  { name: 'status', href: '/', label: 'Status', short: 'Status' },
-  { name: 'quests', href: '/quests', label: 'Quests', short: 'Quests' },
-  { name: 'log', href: '/log', label: 'Log', short: 'Log' },
-  { name: 'stats', href: '/stats', label: 'Stats', short: 'Stats' },
-  { name: 'shop', href: '/shop', label: 'Shop', short: 'Shop' },
-  { name: 'admin', href: '/admin', label: 'Admin', short: 'Admin' },
+  { name: 'status', href: '/', label: 'Status', short: 'Status', icon: 'status' },
+  { name: 'quests', href: '/quests', label: 'Quests', short: 'Quests', icon: 'quests' },
+  { name: 'log', href: '/log', label: 'Log', short: 'Log', icon: 'log' },
+  { name: 'stats', href: '/stats', label: 'Stats', short: 'Stats', icon: 'stats' },
+  { name: 'shop', href: '/shop', label: 'Shop', short: 'Shop', icon: 'shop' },
+  { name: 'admin', href: '/admin', label: 'Admin', short: 'Admin', icon: 'admin' },
 ] as const;
 
 export default function AppTabs() {
@@ -28,7 +29,9 @@ export default function AppTabs() {
         <CustomTabList>
           {TABS.map((tab) => (
             <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
-              <TabButton short={tab.short}>{tab.label}</TabButton>
+              <TabButton short={tab.short} icon={tab.icon}>
+                {tab.label}
+              </TabButton>
             </TabTrigger>
           ))}
         </CustomTabList>
@@ -39,17 +42,21 @@ export default function AppTabs() {
 
 type TabButtonProps = TabTriggerSlotProps & {
   short?: string;
+  icon: keyof typeof TAB_ICONS;
 };
 
 export function TabButton({
   children,
   short,
+  icon,
   isFocused,
   onPress,
   onLongPress,
 }: TabButtonProps) {
   const { isPhone } = useResponsive();
   const label = isPhone && short ? short : children;
+  const Icon = TAB_ICONS[icon];
+  const iconColor = isFocused ? SystemColors.glow : SystemColors.textSecondary;
 
   return (
     <Pressable
@@ -57,7 +64,9 @@ export function TabButton({
       onLongPress={onLongPress}
       style={({ pressed }) => [styles.tabPressable, pressed && styles.pressed]}>
       <View style={[styles.tabButtonView, isFocused && styles.tabButtonActive]}>
-        <View style={[styles.dot, isFocused && styles.dotActive]} />
+        <View style={styles.iconWrap} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Icon color={iconColor} size={isPhone ? 18 : 20} />
+        </View>
         <Text
           numberOfLines={1}
           style={[styles.tabLabel, isFocused && styles.tabLabelActive, isPhone && styles.tabLabelPhone]}>
@@ -147,14 +156,11 @@ const styles = StyleSheet.create({
   tabButtonActive: {
     backgroundColor: SystemColors.glowSoft,
   },
-  dot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'transparent',
-  },
-  dotActive: {
-    backgroundColor: SystemColors.glow,
+  iconWrap: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabLabel: {
     fontSize: 12,
