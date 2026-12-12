@@ -59,12 +59,15 @@ export const Fonts = Platform.select({
     mono: 'monospace',
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
+    /** Google Fonts: Lato (loaded in `+html.tsx`) */
+    sans: 'Lato, var(--font-display)',
+    serif: "'Redaction 35', var(--font-serif)",
+    rounded: 'Lato, var(--font-rounded)',
+    /** Google Fonts: Roboto Mono for System labels */
+    mono: "'Roboto Mono', var(--font-mono)",
   },
 });
+
 
 export const Spacing = {
   half: 2,
