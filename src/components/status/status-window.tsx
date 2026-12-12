@@ -56,7 +56,7 @@ export function StatusWindow({ snapshot }: StatusWindowProps) {
           {(Object.keys(STAT_LABELS) as StatKey[]).map((key) => (
             <StatBar
               key={key}
-              label={isPhone && key === 'discipline' ? 'DISC' : STAT_LABELS[key]}
+              label={STAT_LABELS[key]}
               value={stats[key]}
               color={STAT_COLORS[key]}
             />

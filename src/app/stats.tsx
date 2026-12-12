@@ -68,7 +68,7 @@ export default function StatsScreen() {
                   style={[styles.metricTab, metric === key && styles.metricTabActive]}>
                   <Text
                     style={[styles.metricTabText, metric === key && { color: STAT_COLORS[key] }]}>
-                    {isPhone && key === 'discipline' ? 'DISC' : STAT_LABELS[key]}
+                    {STAT_LABELS[key]}
                   </Text>
                 </Pressable>
               ))}

@@ -12,10 +12,10 @@ export const STAT_KEYS = ['str', 'agi', 'vit', 'int', 'discipline'] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
 export const STAT_LABELS: Record<StatKey, string> = {
-  str: 'STR',
-  agi: 'AGI',
-  vit: 'VIT',
-  int: 'INT',
+  str: 'STRENGTH',
+  agi: 'AGILITY',
+  vit: 'VITALITY',
+  int: 'INTELLIGENCE',
   discipline: 'DISCIPLINE',
 };
 

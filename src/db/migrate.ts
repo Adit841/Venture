@@ -23,6 +23,40 @@ function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * Idempotent stats column repair.
+ * Early prototypes stored intelligence as `int` (SQL type name / reserved-ish);
+ * current code expects `intel`. Existing installs keep the old column name and
+ * then fail on UPDATE/SELECT of `intel`.
+ */
+export async function ensureStatsSchema(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(stats)`);
+  if (columns.length === 0) {
+    return;
+  }
+
+  const names = new Set(columns.map((column) => column.name));
+  if (names.has('intel')) {
+    return;
+  }
+
+  if (names.has('int')) {
+    // Quote `int` — bare IDENTIFIER can be parsed as a type name on some builds.
+    await db.execAsync(`ALTER TABLE stats RENAME COLUMN "int" TO intel`);
+    return;
+  }
+
+  await db.execAsync(`ALTER TABLE stats ADD COLUMN intel INTEGER NOT NULL DEFAULT 1`);
+}
+
+export async function hasStatsSchema(db: SQLiteDatabase): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(stats)`);
+  if (columns.length === 0) {
+    return false;
+  }
+  return columns.some((column) => column.name === 'intel');
+}
+
 /** Idempotent Phase 2 schema repair (rollover cursor + daily outcomes). */
 export async function ensurePhase2Schema(db: SQLiteDatabase): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
@@ -957,6 +991,9 @@ CREATE TABLE settings (
   }
 
   if (currentDbVersion === 3) {
+    // Repair legacy `int` → `intel` before any statements that name `intel`.
+    await ensureStatsSchema(db);
+
     const pbCount = await db.getFirstAsync<{ count: number }>(
       `SELECT COUNT(*) AS count FROM personal_best`
     );
@@ -1124,6 +1161,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   }
 
   // Always re-check — catches version jumps / web VFS DDL that did not persist.
+  await ensureStatsSchema(db);
   await ensurePhase2Schema(db);
   await ensurePhase3Schema(db);
   await ensurePhase4Schema(db);

@@ -16,7 +16,7 @@ const CATEGORY_COLORS: Record<QuestCategory, string> = {
 
 const CATEGORY_LABELS: Record<QuestCategory, string> = {
   physical: 'PHYSICAL',
-  intelligence: 'INTEL',
+  intelligence: 'INTELLIGENCE',
   discipline: 'DISCIPLINE',
 };
 
