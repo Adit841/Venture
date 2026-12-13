@@ -13,15 +13,11 @@ import {
 import { DEFAULT_DAILY_CAPS, WORKLOAD_LIMITS } from '@/constants/safety';
 import { addLocalDays } from '@/utils/local-date';
 
-const DATABASE_VERSION = 13;
+const DATABASE_VERSION = 14;
 
 /** Fallback when a legacy reward_request has no matching reward row. */
 export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
 export const MISSING_REWARD_GOLD_FALLBACK = 0;
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 /**
  * Idempotent stats column repair.
@@ -592,91 +588,50 @@ export async function ensureRankRequirementSeeds(db: SQLiteDatabase): Promise<vo
   }
 }
 
-/** Seed proof-required demo templates once (idempotent by title). */
-async function ensureProofQuestTemplates(db: SQLiteDatabase): Promise<void> {
-  const proofTemplates: {
-    title: string;
-    description: string;
-    category: string;
-    statRewards: string;
-    xp: number;
-    gold: number;
-    targetValue: number;
-    unit: string;
-    proofType: 'photo' | 'video' | 'note';
-  }[] = [
-    {
-      title: 'Make Your Bed',
-      description: 'Straighten sheets and pillows, then submit a photo as proof.',
-      category: 'discipline',
-      statRewards: JSON.stringify({ discipline: 1 }),
-      xp: 15,
-      gold: 4,
-      targetValue: 1,
-      unit: 'times',
-      proofType: 'photo',
-    },
-    {
-      title: 'Practice Form Check',
-      description: 'Film a short clip of your exercise form for parent review.',
-      category: 'physical',
-      statRewards: JSON.stringify({ str: 1 }),
-      xp: 20,
-      gold: 5,
-      targetValue: 1,
-      unit: 'clips',
-      proofType: 'video',
-    },
-    {
-      title: 'Reflect on Today',
-      description: 'Write a short note about one thing you finished well.',
-      category: 'intelligence',
-      statRewards: JSON.stringify({ int: 1 }),
-      xp: 12,
-      gold: 3,
-      targetValue: 1,
-      unit: 'notes',
-      proofType: 'note',
-    },
-  ];
+/**
+ * Wipe seeded demo content and reset the hunter to a clean starter state.
+ * Keeps system config (settings, rank ladder) and the hunter/stats rows.
+ */
+async function clearDemoData(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+DELETE FROM boss_objective_progress;
+DELETE FROM boss_objective;
+DELETE FROM weekly_boss;
+DELETE FROM boss_config;
+DELETE FROM special_quest_attempt;
+DELETE FROM special_quest;
+DELETE FROM quest_instance;
+DELETE FROM quest_template;
+DELETE FROM reward_request;
+DELETE FROM reward;
+DELETE FROM personal_best;
+DELETE FROM daily_outcome;
+DELETE FROM rank_advancement;
+DELETE FROM rank_trial;
+`);
 
-  for (const quest of proofTemplates) {
-    const existing = await db.getFirstAsync<{ id: number }>(
-      `SELECT id FROM quest_template WHERE title = ? LIMIT 1`,
-      quest.title
-    );
-    if (existing) {
-      continue;
-    }
-    await db.runAsync(
-      `INSERT INTO quest_template
-        (title, description, category, stat_rewards, xp, gold, target_value, unit, timer_seconds, proof_type, daily_cap, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, 1)`,
-      quest.title,
-      quest.description,
-      quest.category,
-      quest.statRewards,
-      quest.xp,
-      quest.gold,
-      quest.targetValue,
-      quest.unit,
-      quest.proofType
-    );
-  }
-}
+  await db.runAsync(
+    `UPDATE hunter
+     SET name = ?, level = 1, xp = 0, gold = 0, rank = ?, title = ?,
+         streak = 0, longest_streak = 0, shields = 0
+     WHERE id = 1`,
+    DEFAULT_HUNTER_NAME,
+    DEFAULT_RANK,
+    DEFAULT_TITLE
+  );
 
-function daysAgoIsoDate(days: number): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - days);
-  return date.toISOString().slice(0, 10);
-}
+  await db.runAsync(
+    `UPDATE stats
+     SET str = 1, agi = 1, vit = 1, intel = 1, discipline = 1
+     WHERE hunter_id = 1`
+  );
 
-function startOfWeekIsoDate(): string {
-  const date = new Date();
-  const day = date.getUTCDay(); // 0 Sun
-  const diff = day === 0 ? 6 : day - 1; // Monday start
-  date.setUTCDate(date.getUTCDate() - diff);
-  return date.toISOString().slice(0, 10);
+  // Clear rollover cursor so the next open starts fresh for today.
+  await db.runAsync(
+    `UPDATE settings
+     SET last_rollover_date = NULL
+     WHERE id = 1`
+  );
 }
 
 export async function migrateDb(db: SQLiteDatabase): Promise<void> {
@@ -785,7 +740,7 @@ CREATE TABLE settings (
 
     await db.runAsync(
       `INSERT INTO hunter (id, name, level, xp, gold, rank, title, streak, longest_streak, shields)
-       VALUES (1, ?, 1, 0, 50, ?, ?, 0, 0, 0)`,
+       VALUES (1, ?, 1, 0, 0, ?, ?, 0, 0, 0)`,
       DEFAULT_HUNTER_NAME,
       DEFAULT_RANK,
       DEFAULT_TITLE
@@ -801,235 +756,24 @@ CREATE TABLE settings (
        VALUES (1, NULL, 0, '07:00', '{}')`
     );
 
-    const starterQuests: {
-      title: string;
-      description: string;
-      category: string;
-      statRewards: string;
-      xp: number;
-      gold: number;
-      targetValue: number;
-      unit: string;
-      timerSeconds: number | null;
-    }[] = [
-      {
-        title: 'Pushups',
-        description: 'Complete your pushup set. Keep form tight.',
-        category: 'physical',
-        statRewards: JSON.stringify({ str: 1 }),
-        xp: 20,
-        gold: 5,
-        targetValue: 10,
-        unit: 'reps',
-        timerSeconds: null,
-      },
-      {
-        title: '10-Minute Walk',
-        description: 'Walk or light jog to build stamina.',
-        category: 'physical',
-        statRewards: JSON.stringify({ vit: 1 }),
-        xp: 20,
-        gold: 5,
-        targetValue: 10,
-        unit: 'minutes',
-        timerSeconds: 600,
-      },
-      {
-        title: 'Read for 15 Minutes',
-        description: 'Read anything that sharpens your mind.',
-        category: 'intelligence',
-        statRewards: JSON.stringify({ int: 1 }),
-        xp: 15,
-        gold: 4,
-        targetValue: 15,
-        unit: 'minutes',
-        timerSeconds: 900,
-      },
-    ];
-
-    for (const quest of starterQuests) {
-      const result = await db.runAsync(
-        `INSERT INTO quest_template
-          (title, description, category, stat_rewards, xp, gold, target_value, unit, timer_seconds, proof_type, daily_cap, active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', NULL, 1)`,
-        quest.title,
-        quest.description,
-        quest.category,
-        quest.statRewards,
-        quest.xp,
-        quest.gold,
-        quest.targetValue,
-        quest.unit,
-        quest.timerSeconds
-      );
-
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'pending', NULL, NULL)`,
-        result.lastInsertRowId,
-        todayIsoDate()
-      );
-    }
-
-    await db.runAsync(
-      `INSERT INTO reward (title, gold_cost, active) VALUES (?, ?, 1)`,
-      'Extra 30 min gaming',
-      40
-    );
-    await db.runAsync(
-      `INSERT INTO reward (title, gold_cost, active) VALUES (?, ?, 1)`,
-      'Anime episode night',
-      60
-    );
+    // Quests, rewards, bosses, and history are created by the user/admin — no demo seed.
 
     currentDbVersion = 1;
   }
 
   if (currentDbVersion === 1) {
-    const templates = await db.getAllAsync<{ id: number }>('SELECT id FROM quest_template ORDER BY id ASC');
-    const yesterday = daysAgoIsoDate(1);
-    const twoDaysAgo = daysAgoIsoDate(2);
-
-    if (templates[0]) {
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'completed', NULL, ?)`,
-        templates[0].id,
-        yesterday,
-        `${yesterday}T08:30:00.000Z`
-      );
-    }
-    if (templates[1]) {
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'missed', NULL, NULL)`,
-        templates[1].id,
-        yesterday
-      );
-    }
-    if (templates[2]) {
-      await db.runAsync(
-        `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-         VALUES (?, ?, 'completed', NULL, ?)`,
-        templates[2].id,
-        twoDaysAgo,
-        `${twoDaysAgo}T19:10:00.000Z`
-      );
-    }
-
-    await db.runAsync(
-      `INSERT INTO weekly_boss (week_start, title, target, xp, gold, status)
-       VALUES (?, ?, ?, ?, ?, 'pending')`,
-      startOfWeekIsoDate(),
-      'Beat yesterday\'s pushup record',
-      15,
-      80,
-      25
-    );
-
+    // Formerly seeded fake quest history + weekly boss. Removed.
     currentDbVersion = 2;
   }
 
   if (currentDbVersion === 2) {
-    // Ensure demo archive rows exist even if an earlier seed was skipped.
-    const history = await db.getFirstAsync<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM quest_instance
-       WHERE status IN ('completed', 'missed', 'approved')`
-    );
-    const bosses = await db.getFirstAsync<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM weekly_boss`
-    );
-
-    if ((history?.count ?? 0) === 0) {
-      const templates = await db.getAllAsync<{ id: number }>(
-        'SELECT id FROM quest_template ORDER BY id ASC'
-      );
-      const yesterday = daysAgoIsoDate(1);
-      const twoDaysAgo = daysAgoIsoDate(2);
-
-      if (templates[0]) {
-        await db.runAsync(
-          `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-           VALUES (?, ?, 'completed', NULL, ?)`,
-          templates[0].id,
-          yesterday,
-          `${yesterday}T08:30:00.000Z`
-        );
-      }
-      if (templates[1]) {
-        await db.runAsync(
-          `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-           VALUES (?, ?, 'missed', NULL, NULL)`,
-          templates[1].id,
-          yesterday
-        );
-      }
-      if (templates[2]) {
-        await db.runAsync(
-          `INSERT INTO quest_instance (template_id, date, status, proof_uri, completed_at)
-           VALUES (?, ?, 'completed', NULL, ?)`,
-          templates[2].id,
-          twoDaysAgo,
-          `${twoDaysAgo}T19:10:00.000Z`
-        );
-      }
-    }
-
-    if ((bosses?.count ?? 0) === 0) {
-      await db.runAsync(
-        `INSERT INTO weekly_boss (week_start, title, target, xp, gold, status)
-         VALUES (?, ?, ?, ?, ?, 'pending')`,
-        startOfWeekIsoDate(),
-        'Beat yesterday\'s pushup record',
-        15,
-        80,
-        25
-      );
-    }
-
+    // Formerly backfilled demo archive rows. Removed.
     currentDbVersion = 3;
   }
 
   if (currentDbVersion === 3) {
     // Repair legacy `int` → `intel` before any statements that name `intel`.
     await ensureStatsSchema(db);
-
-    const pbCount = await db.getFirstAsync<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM personal_best`
-    );
-
-    if ((pbCount?.count ?? 0) === 0) {
-      const today = todayIsoDate();
-      await db.runAsync(
-        `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
-        'pushups',
-        12,
-        today
-      );
-      await db.runAsync(
-        `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
-        'plank_seconds',
-        25,
-        today
-      );
-      await db.runAsync(
-        `INSERT INTO personal_best (exercise, value, date) VALUES (?, ?, ?)`,
-        'run_1km_seconds',
-        420,
-        today
-      );
-    }
-
-    await db.runAsync(
-      `UPDATE hunter
-       SET streak = 2, longest_streak = 4, xp = 35, gold = 50
-       WHERE id = 1`
-    );
-    await db.runAsync(
-      `UPDATE stats
-       SET str = 3, agi = 2, vit = 3, intel = 2, discipline = 2
-       WHERE hunter_id = 1`
-    );
 
     // Local Admin gate seed (plain text — not production auth). Do not change for existing installs.
     await db.runAsync(
@@ -1119,9 +863,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   }
 
   if (currentDbVersion === 8) {
-    // Phase 4: proof submission metadata + proof-required demo templates.
+    // Phase 4: proof submission metadata columns.
     await ensurePhase4Schema(db);
-    await ensureProofQuestTemplates(db);
     currentDbVersion = 9;
   }
 
@@ -1150,6 +893,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     currentDbVersion = 13;
   }
 
+  if (currentDbVersion === 13) {
+    // Phase 8: purge seeded demo content from existing installs.
+    await ensurePhase2Schema(db);
+    await ensurePhase5Schema(db);
+    await ensurePhase6Schema(db);
+    await clearDemoData(db);
+    currentDbVersion = 14;
+  }
+
   if (currentDbVersion !== DATABASE_VERSION) {
     throw new Error(
       `DB migration incomplete: reached version ${currentDbVersion}, expected ${DATABASE_VERSION}`
@@ -1165,7 +917,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   await ensurePhase2Schema(db);
   await ensurePhase3Schema(db);
   await ensurePhase4Schema(db);
-  await ensureProofQuestTemplates(db);
   await ensurePhase5Schema(db);
   await ensureRankRequirementSeeds(db);
   await ensurePhase6Schema(db);
