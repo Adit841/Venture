@@ -1,6 +1,20 @@
 import { RANK_ORDER } from '@/constants/game';
 import type { Rank, RankTrialType } from '@/types/hunter';
 
+/** Solo Leveling–style command titles unlocked with each rank. */
+export const RANK_TITLES: Record<Rank, string> = {
+  E: 'Recruit',
+  D: 'Fighter',
+  C: 'Hunter',
+  B: 'Elite',
+  A: 'Commander',
+  S: 'Shadow',
+};
+
+export function getTitleForRank(rank: Rank): string {
+  return RANK_TITLES[rank];
+}
+
 /** Soft caps for parent-configured bodyweight benchmarks (age-appropriate). */
 export const RANK_BENCHMARK_LIMITS = {
   repsMin: 1,

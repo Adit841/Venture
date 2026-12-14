@@ -5,7 +5,7 @@ import {
   DEFAULT_RANK,
   DEFAULT_TITLE,
 } from '@/constants/game';
-import { DEFAULT_RANK_REQUIREMENTS } from '@/constants/ranks';
+import { DEFAULT_RANK_REQUIREMENTS, getTitleForRank, isRank } from '@/constants/ranks';
 import {
   planQuestInstanceDedupe,
   type QuestInstanceDedupeRow,
@@ -13,7 +13,7 @@ import {
 import { DEFAULT_DAILY_CAPS, WORKLOAD_LIMITS } from '@/constants/safety';
 import { addLocalDays } from '@/utils/local-date';
 
-const DATABASE_VERSION = 14;
+const DATABASE_VERSION = 15;
 
 /** Fallback when a legacy reward_request has no matching reward row. */
 export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
@@ -900,6 +900,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     await ensurePhase6Schema(db);
     await clearDemoData(db);
     currentDbVersion = 14;
+  }
+
+  if (currentDbVersion === 14) {
+    // Phase 9: sync hunter titles to the Option B rank ladder.
+    const hunter = await db.getFirstAsync<{ rank: string }>(
+      `SELECT rank FROM hunter WHERE id = 1`
+    );
+    if (hunter && isRank(hunter.rank)) {
+      await db.runAsync(
+        `UPDATE hunter SET title = ? WHERE id = 1`,
+        getTitleForRank(hunter.rank)
+      );
+    } else {
+      await db.runAsync(`UPDATE hunter SET title = ? WHERE id = 1`, DEFAULT_TITLE);
+    }
+    currentDbVersion = 15;
   }
 
   if (currentDbVersion !== DATABASE_VERSION) {

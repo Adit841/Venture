@@ -5,6 +5,7 @@
 import { xpRequiredForLevel } from '../src/constants/game';
 import {
   getNextRank,
+  getTitleForRank,
   isImmediateNextRank,
   RANK_BENCHMARK_LIMITS,
 } from '../src/constants/ranks';
@@ -245,9 +246,13 @@ class MemoryDb {
 
     if (sql.startsWith('UPDATE hunter') && sql.includes('SET rank = ?')) {
       const toRank = String(params[0]) as Rank;
-      const fromRank = String(params[1]);
+      // Newer engine also writes title: SET rank = ?, title = ? WHERE ... rank = ?
+      const fromRank = String(params.length >= 3 ? params[2] : params[1]);
       if (this.hunter.rank !== fromRank) return { changes: 0, lastInsertRowId: 0 };
       this.hunter.rank = toRank;
+      if (params.length >= 3) {
+        (this.hunter as { title?: string }).title = String(params[1]);
+      }
       return { changes: 1, lastInsertRowId: 0 };
     }
 
@@ -429,6 +434,10 @@ async function run(): Promise<void> {
       assert(approved.fromRank === 'E' && approved.toRank === 'D', 'advanced one step');
     }
     assert(memory.hunter.rank === 'D', 'rank is D');
+    assert(
+      (memory.hunter as { title?: string }).title === getTitleForRank('D'),
+      'title updates to Fighter'
+    );
     assert(memory.advancements.length === 1, 'advancement history recorded');
   }
 

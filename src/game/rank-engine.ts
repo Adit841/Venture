@@ -3,6 +3,7 @@ import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 import { RANK_ORDER } from '@/constants/game';
 import {
   getNextRank,
+  getTitleForRank,
   isImmediateNextRank,
   isRank,
   RANK_BENCHMARK_LIMITS,
@@ -551,11 +552,17 @@ export async function approveRankTrial(
         return;
       }
 
+      if (!isRank(trial.to_rank)) {
+        outcome = err('invalid_rank', `Invalid target rank ${trial.to_rank}`);
+        return;
+      }
+
       const claimRank: SQLiteRunResult = await txn.runAsync(
         `UPDATE hunter
-         SET rank = ?
+         SET rank = ?, title = ?
          WHERE id = 1 AND rank = ?`,
         trial.to_rank,
+        getTitleForRank(trial.to_rank),
         trial.from_rank
       );
       if (claimRank.changes === 0) {
