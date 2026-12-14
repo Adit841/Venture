@@ -21,5 +21,5 @@ export const STAT_LABELS: Record<StatKey, string> = {
 
 export const DEFAULT_HUNTER_NAME = 'Hunter';
 /** Display title for starting rank E — keep in sync with RANK_TITLES. */
-export const DEFAULT_TITLE = 'Recruit';
+export const DEFAULT_TITLE = 'Rookie';
 export const DEFAULT_RANK: Rank = 'E';

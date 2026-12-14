@@ -3,7 +3,7 @@ import type { Rank, RankTrialType } from '@/types/hunter';
 
 /** Solo Leveling–style command titles unlocked with each rank. */
 export const RANK_TITLES: Record<Rank, string> = {
-  E: 'Recruit',
+  E: 'Rookie',
   D: 'Fighter',
   C: 'Hunter',
   B: 'Elite',
