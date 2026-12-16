@@ -7,6 +7,8 @@ import type { BossObjectiveProgress, WeeklyBoss } from '@/types/hunter';
 
 type BossCardProps = {
   boss: WeeklyBoss;
+  /** When true, objective complete controls stay off (system freeze). */
+  actionsDisabled?: boolean;
   onCompleteObjective?: (
     progressId: number,
     input?: { resultValue?: number; proofSubmission?: string }
@@ -87,8 +89,13 @@ function ObjectiveRow({
   );
 }
 
-export function BossCard({ boss, onCompleteObjective }: BossCardProps) {
-  const canAct = boss.lifecycle === 'active' && !boss.rewardsClaimed;
+export function BossCard({
+  boss,
+  onCompleteObjective,
+  actionsDisabled = false,
+}: BossCardProps) {
+  const canAct =
+    boss.lifecycle === 'active' && !boss.rewardsClaimed && !actionsDisabled;
 
   return (
     <View style={styles.card}>

@@ -4,9 +4,11 @@ import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { BossCard } from '@/components/quests/boss-card';
 import { QuestCard } from '@/components/quests/quest-card';
 import { SpecialQuestCard } from '@/components/quests/special-quest-card';
+import { FreezeBanner } from '@/components/system/freeze-banner';
 import { SAFETY_COPY } from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { useQuestBoard } from '@/hooks/use-quest-board';
+import { useRolloverFreeze } from '@/hooks/use-rollover-freeze';
 
 export default function QuestsScreen() {
   const {
@@ -23,11 +25,21 @@ export default function QuestsScreen() {
     completedCount,
     totalCount,
   } = useQuestBoard();
+  const { freeze, frozen } = useRolloverFreeze();
 
   return (
     <ScreenScaffold>
       <Text style={styles.heading}>[ DAILY QUEST ]</Text>
       <Text style={styles.subheading}>Today&apos;s objectives have arrived.</Text>
+
+      {!loading && freeze?.freezeReason ? (
+        <FreezeBanner
+          freezeReason={freeze.freezeReason}
+          message={freeze.message}
+          deviceDate={freeze.deviceDate}
+          daysAffected={freeze.daysAffected}
+        />
+      ) : null}
 
       {!loading && workload?.isRestDay ? (
         <View style={styles.restCard}>
@@ -81,7 +93,11 @@ export default function QuestsScreen() {
         <>
           <Text style={styles.sectionHeading}>[ WEEKLY BOSS ]</Text>
           <Text style={styles.optionalNote}>{SAFETY_COPY.optionalChallengeNote}</Text>
-          <BossCard boss={boss} onCompleteObjective={completeObjective} />
+          <BossCard
+            boss={boss}
+            actionsDisabled={frozen}
+            onCompleteObjective={completeObjective}
+          />
         </>
       ) : null}
 
@@ -93,6 +109,7 @@ export default function QuestsScreen() {
               key={quest.id}
               quest={quest}
               openAttempt={openAttemptFor(quest.id)}
+              actionsDisabled={frozen}
               onStartAndComplete={completeSpecial}
             />
           ))}
@@ -112,7 +129,12 @@ export default function QuestsScreen() {
       {!loading &&
         !error &&
         quests.map((quest) => (
-          <QuestCard key={quest.id} quest={quest} onComplete={completeQuest} />
+          <QuestCard
+            key={quest.id}
+            quest={quest}
+            actionsDisabled={frozen}
+            onComplete={completeQuest}
+          />
         ))}
 
       {!loading ? (

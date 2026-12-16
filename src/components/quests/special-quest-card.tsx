@@ -8,6 +8,8 @@ import type { SpecialQuest, SpecialQuestAttempt } from '@/types/hunter';
 type SpecialQuestCardProps = {
   quest: SpecialQuest;
   openAttempt?: SpecialQuestAttempt | null;
+  /** When true, complete / proof actions stay off (system freeze). */
+  actionsDisabled?: boolean;
   onStartAndComplete: (questId: number, proofSubmission?: string) => Promise<unknown>;
 };
 
@@ -15,11 +17,16 @@ export function SpecialQuestCard({
   quest,
   openAttempt,
   onStartAndComplete,
+  actionsDisabled = false,
 }: SpecialQuestCardProps) {
   const [showProof, setShowProof] = useState(false);
   const needsProof = quest.proofType !== 'none';
   const rejected =
     openAttempt?.status === 'pending' && Boolean(openAttempt.rejectionReason);
+  const canAct =
+    !actionsDisabled &&
+    quest.uiState === 'active' &&
+    openAttempt?.status !== 'awaiting_approval';
 
   return (
     <View style={styles.card}>
@@ -49,7 +56,11 @@ export function SpecialQuestCard({
         <Text style={styles.pendingNote}>Awaiting parent approval</Text>
       ) : null}
 
-      {quest.uiState === 'active' && openAttempt?.status !== 'awaiting_approval' ? (
+      {actionsDisabled && quest.uiState === 'active' ? (
+        <Text style={styles.pendingNote}>System frozen — complete in Admin after date review</Text>
+      ) : null}
+
+      {canAct ? (
         showProof && needsProof && quest.proofType !== 'none' ? (
           <ProofSubmissionPanel
             questId={quest.id + 100000}

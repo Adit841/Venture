@@ -1,6 +1,7 @@
 import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 
 import { withDbTransaction } from '@/db/with-db-transaction';
+import { assertNotFrozenForPlay } from '@/game/daily-rollover-engine';
 import { awardQuestRewards } from '@/game/quest-engine';
 import { parseQuestPayout, parseStatRewards } from '@/game/progression-engine';
 import { validateSafeRewards, validateSafeText } from '@/game/safety-engine';
@@ -35,7 +36,8 @@ export type SpecialQuestEngineErrorCode =
   | 'already_claimed'
   | 'claim_failed'
   | 'hunter_not_found'
-  | 'unsafe_rewards';
+  | 'unsafe_rewards'
+  | 'frozen';
 
 export type SpecialQuestEngineError = {
   ok: false;
@@ -511,6 +513,12 @@ export async function completeSpecialQuestAttempt(
 
   try {
     await withDbTransaction(db, async (txn) => {
+      const freeze = await assertNotFrozenForPlay(txn, today);
+      if (!freeze.ok) {
+        outcome = err('frozen', freeze.message);
+        return;
+      }
+
       const attempt = await loadAttempt(txn, attemptId);
       if (!attempt) {
         outcome = err('attempt_not_found', `Attempt ${attemptId} not found`);

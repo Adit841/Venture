@@ -1,11 +1,15 @@
 import {
+  addLocalDays,
   compareLocalDates,
   eachLocalDateInclusive,
   getPreviousLocalDate,
 } from '@/utils/local-date';
 
 /** Persisted daily outcome kinds. */
-export type DayOutcomeKind = 'success' | 'failed' | 'rest';
+export type DayOutcomeKind = 'success' | 'failed' | 'rest' | 'excused';
+
+/** Auto-process gaps of this many days or fewer; larger gaps require parent PIN. */
+export const MAX_AUTO_ROLLOVER_GAP_DAYS = 2;
 
 export type DayOutcomeRecord = {
   date: string;
@@ -40,7 +44,7 @@ export function evaluateDayOutcome(input: {
 
 /**
  * Current streak: walk newest → oldest.
- * Rest and shield-protected failures are skipped (no increment, no reset).
+ * Rest, excused, and shield-protected failures are skipped (no increment, no reset).
  * Unprotected failure stops the chain.
  *
  * Longest streak: forward scan with the same bridging rules.
@@ -82,7 +86,31 @@ export function computeStreakFromOutcomes(records: readonly DayOutcomeRecord[]):
 }
 
 function isNeutralBridge(row: DayOutcomeRecord): boolean {
-  return row.outcome === 'rest' || (row.outcome === 'failed' && row.shieldApplied);
+  return (
+    row.outcome === 'rest' ||
+    row.outcome === 'excused' ||
+    (row.outcome === 'failed' && row.shieldApplied)
+  );
+}
+
+/**
+ * How many local calendar days `today` is ahead of `cursor`.
+ * Same day → 0; cursor+1 → 1; cursor+3 → 3.
+ */
+export function localDateGapDays(cursor: string, today: string): number {
+  if (compareLocalDates(today, cursor) <= 0) {
+    return 0;
+  }
+  let gap = 0;
+  let walk = cursor;
+  while (compareLocalDates(walk, today) < 0) {
+    walk = addLocalDays(walk, 1);
+    gap += 1;
+    if (gap > 100_000) {
+      break;
+    }
+  }
+  return gap;
 }
 
 /**

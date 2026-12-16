@@ -435,6 +435,9 @@ export async function getHunterGold(db: SQLiteDatabase): Promise<number> {
   return Number.isFinite(gold) ? gold : 0;
 }
 
+/** Fresh-install default — must be changed before Admin unlock. */
+export const DEFAULT_ADMIN_PIN = '1234';
+
 /**
  * Local Admin gate only — PIN is stored as plain text in settings.admin_pin_hash.
  * Not production-grade auth. Missing PIN fails closed (no silent default).
@@ -452,6 +455,44 @@ export async function verifyAdminPin(db: SQLiteDatabase, pin: string): Promise<b
     return false;
   }
   return stored === trimmed;
+}
+
+export async function isDefaultAdminPin(db: SQLiteDatabase): Promise<boolean> {
+  const row = await db.getFirstAsync<{ admin_pin_hash: string | null }>(
+    'SELECT admin_pin_hash FROM settings WHERE id = 1'
+  );
+  const stored = row?.admin_pin_hash?.trim() ?? '';
+  return stored === DEFAULT_ADMIN_PIN;
+}
+
+export type SetAdminPinResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+/**
+ * Replace the local Admin PIN. Rejects empty, too-short, and the default 1234.
+ * Caller must already have verified the current PIN in the UI.
+ */
+export async function setAdminPin(
+  db: SQLiteDatabase,
+  nextPin: string
+): Promise<SetAdminPinResult> {
+  const trimmed = nextPin.trim();
+  if (!/^\d{4,6}$/.test(trimmed)) {
+    return { ok: false, message: 'New PIN must be 4–6 digits.' };
+  }
+  if (trimmed === DEFAULT_ADMIN_PIN) {
+    return { ok: false, message: 'Choose a PIN other than the default 1234.' };
+  }
+
+  const result = await db.runAsync(
+    `UPDATE settings SET admin_pin_hash = ? WHERE id = 1`,
+    trimmed
+  );
+  if (result.changes === 0) {
+    return { ok: false, message: 'Could not save the new PIN. Try again.' };
+  }
+  return { ok: true };
 }
 
 export async function getQuestTemplates(db: SQLiteDatabase): Promise<QuestTemplate[]> {

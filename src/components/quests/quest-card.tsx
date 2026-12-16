@@ -36,17 +36,19 @@ function formatTimer(totalSeconds: number): string {
 
 type QuestCardProps = {
   quest: DailyQuest;
+  /** When true, hide/disable complete, timer, and proof actions (system freeze). */
+  actionsDisabled?: boolean;
   onComplete: (
     questId: number,
     input?: CompleteQuestInput
   ) => void | Promise<unknown>;
 };
 
-export function QuestCard({ quest, onComplete }: QuestCardProps) {
+export function QuestCard({ quest, onComplete, actionsDisabled = false }: QuestCardProps) {
   const { isPhone } = useResponsive();
   const isDone = quest.status === 'completed' || quest.status === 'approved';
   const isAwaiting = quest.status === 'awaiting_approval';
-  const isPending = quest.status === 'pending';
+  const isPending = quest.status === 'pending' && !actionsDisabled;
   const needsProof = quest.proofType !== 'none';
   const needsTimer = quest.timerSeconds != null && quest.timerSeconds > 0;
   const [remaining, setRemaining] = useState(quest.timerSeconds ?? 0);
@@ -85,6 +87,8 @@ export function QuestCard({ quest, onComplete }: QuestCardProps) {
     completeLabel = quest.status === 'approved' ? 'APPROVED' : 'QUEST CLEARED';
   } else if (isAwaiting) {
     completeLabel = 'AWAITING APPROVAL';
+  } else if (actionsDisabled) {
+    completeLabel = 'SYSTEM FROZEN';
   } else if (submitting) {
     completeLabel = 'SUBMITTING...';
   }

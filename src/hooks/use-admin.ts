@@ -12,8 +12,11 @@ import {
   getPendingQuestApprovals,
   getQuestTemplates,
   getRewardRequests,
+  isDefaultAdminPin,
+  setAdminPin,
   updateAdminRestDay,
   verifyAdminPin,
+  type SetAdminPinResult,
 } from '@/db/queries';
 import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import {
@@ -27,7 +30,19 @@ import {
   type BossEngineError,
   type UpsertBossConfigInput,
 } from '@/game/boss-engine';
-import type { ApplyShieldResult } from '@/game/daily-rollover-engine';
+import {
+  ensureDailyRollover,
+  getRolloverFreezeState,
+  previewRolloverGapResolve,
+  recoverClockRollback,
+  resolveRolloverGap,
+  type ApplyShieldResult,
+  type RecoverClockRollbackResult,
+  type ResolveRolloverGapResult,
+  type RolloverFreezeState,
+  type RolloverGapDecision,
+} from '@/game/daily-rollover-engine';
+import { rolloverActionErrorMessage } from '@/utils/rollover-ui';
 import { deleteOwnedProofMedia } from '@/game/proof-media';
 import { approveQuest, rejectQuest } from '@/game/quest-engine';
 import {
@@ -105,7 +120,17 @@ type PendingSpecialApproval = Awaited<ReturnType<typeof getPendingSpecialQuestAp
 
 export function useAdmin() {
   const [unlocked, setUnlocked] = useState(false);
+  const [needsPinChange, setNeedsPinChange] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [freeze, setFreeze] = useState<RolloverFreezeState | null>(null);
+  const [gapPreview, setGapPreview] = useState<{
+    deviceDate: string;
+    daysAffected: number;
+    holdSince: string;
+    cursor: string | null;
+  } | null>(null);
+  const [dateActionError, setDateActionError] = useState<string | null>(null);
+  const [dateActionBusy, setDateActionBusy] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [templates, setTemplates] = useState<QuestTemplate[]>([]);
   const [rewards, setRewards] = useState<Reward[]>([]);
@@ -146,6 +171,15 @@ export function useAdmin() {
     }
     try {
       const db = await getDatabase();
+      await ensureDailyRollover(db);
+      const nextFreeze = await getRolloverFreezeState(db);
+      setFreeze(nextFreeze);
+      if (nextFreeze.freezeReason === 'gap_hold') {
+        setGapPreview(await previewRolloverGapResolve(db));
+      } else {
+        setGapPreview(null);
+      }
+
       const [
         nextOverview,
         nextTemplates,
@@ -213,34 +247,178 @@ export function useAdmin() {
   }, []);
 
   const unlock = useCallback(
-    async (pin: string) => {
+    async (pin: string): Promise<'unlocked' | 'needs_pin_change' | 'invalid'> => {
       const db = await getDatabase();
       const ok = await verifyAdminPin(db, pin);
       if (!ok) {
         setPinError('Invalid PIN');
         setUnlocked(false);
+        setNeedsPinChange(false);
         unlockedRef.current = false;
-        return false;
+        return 'invalid';
       }
+
+      if (await isDefaultAdminPin(db)) {
+        setPinError(null);
+        setNeedsPinChange(true);
+        setUnlocked(false);
+        unlockedRef.current = false;
+        return 'needs_pin_change';
+      }
+
       setPinError(null);
+      setNeedsPinChange(false);
       setUnlocked(true);
       unlockedRef.current = true;
       await refresh();
-      return true;
+      return 'unlocked';
+    },
+    [refresh]
+  );
+
+  const changeAdminPin = useCallback(
+    async (nextPin: string, confirmPin: string): Promise<SetAdminPinResult> => {
+      if (nextPin.trim() !== confirmPin.trim()) {
+        const mismatch = { ok: false as const, message: 'New PIN and confirmation do not match.' };
+        setPinError(mismatch.message);
+        return mismatch;
+      }
+      const db = await getDatabase();
+      const result = await setAdminPin(db, nextPin);
+      if (!result.ok) {
+        setPinError(result.message);
+        return result;
+      }
+      setPinError(null);
+      setNeedsPinChange(false);
+      setUnlocked(true);
+      unlockedRef.current = true;
+      await refresh();
+      return result;
     },
     [refresh]
   );
 
   const lock = useCallback(() => {
     setUnlocked(false);
+    setNeedsPinChange(false);
     unlockedRef.current = false;
     setPinError(null);
+    setDateActionError(null);
     setRewardActionError(null);
     setRankActionError(null);
     setBossActionError(null);
     setSpecialActionError(null);
     setSafetyActionError(null);
   }, []);
+
+  const resolveDateGap = useCallback(
+    async (input: {
+      decision: RolloverGapDecision;
+      pin: string;
+      deviceDateConfirmed: boolean;
+    }): Promise<ResolveRolloverGapResult> => {
+      if (dateActionBusy) {
+        return {
+          ok: false,
+          code: 'no_hold',
+          message: 'Another date action is already running.',
+        };
+      }
+      setDateActionBusy(true);
+      setDateActionError(null);
+      try {
+        const db = await getDatabase();
+        if (await isDefaultAdminPin(db)) {
+          const blocked = {
+            ok: false as const,
+            code: 'pin_required' as const,
+            message: 'Change the default PIN 1234 before reviewing dates.',
+          };
+          setDateActionError(blocked.message);
+          return blocked;
+        }
+        const pinOk = await verifyAdminPin(db, input.pin);
+        if (!pinOk) {
+          const invalid = {
+            ok: false as const,
+            code: 'pin_required' as const,
+            message: 'Invalid Admin PIN.',
+          };
+          setDateActionError(invalid.message);
+          return invalid;
+        }
+        const result = await resolveRolloverGap(db, {
+          decision: input.decision,
+          pinConfirmed: true,
+          deviceDateConfirmed: input.deviceDateConfirmed,
+        });
+        if (!result.ok) {
+          setDateActionError(rolloverActionErrorMessage(result.code, result.message));
+          return result;
+        }
+        setDateActionError(null);
+        await refresh();
+        return result;
+      } finally {
+        setDateActionBusy(false);
+      }
+    },
+    [dateActionBusy, refresh]
+  );
+
+  const recoverDeviceDate = useCallback(
+    async (input: {
+      pin: string;
+      deviceDateConfirmed: boolean;
+    }): Promise<RecoverClockRollbackResult> => {
+      if (dateActionBusy) {
+        return {
+          ok: false,
+          code: 'not_rollback',
+          message: 'Another date action is already running.',
+        };
+      }
+      setDateActionBusy(true);
+      setDateActionError(null);
+      try {
+        const db = await getDatabase();
+        if (await isDefaultAdminPin(db)) {
+          const blocked = {
+            ok: false as const,
+            code: 'pin_required' as const,
+            message: 'Change the default PIN 1234 before recovering the date.',
+          };
+          setDateActionError(blocked.message);
+          return blocked;
+        }
+        const pinOk = await verifyAdminPin(db, input.pin);
+        if (!pinOk) {
+          const invalid = {
+            ok: false as const,
+            code: 'pin_required' as const,
+            message: 'Invalid Admin PIN.',
+          };
+          setDateActionError(invalid.message);
+          return invalid;
+        }
+        const result = await recoverClockRollback(db, {
+          pinConfirmed: true,
+          deviceDateConfirmed: input.deviceDateConfirmed,
+        });
+        if (!result.ok) {
+          setDateActionError(rolloverActionErrorMessage(result.code, result.message));
+          return result;
+        }
+        setDateActionError(null);
+        await refresh();
+        return result;
+      } finally {
+        setDateActionBusy(false);
+      }
+    },
+    [dateActionBusy, refresh]
+  );
 
   const toggleReward = useCallback(
     async (rewardId: number, active: boolean): Promise<UpdateRewardResult> => {
@@ -648,7 +826,12 @@ export function useAdmin() {
 
   return {
     unlocked,
+    needsPinChange,
     pinError,
+    freeze,
+    gapPreview,
+    dateActionError,
+    dateActionBusy,
     overview,
     templates,
     rewards,
@@ -675,8 +858,11 @@ export function useAdmin() {
     specialActionError,
     safetyActionError,
     unlock,
+    changeAdminPin,
     lock,
     refresh,
+    resolveDateGap,
+    recoverDeviceDate,
     toggleReward,
     addReward,
     editReward,

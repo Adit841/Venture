@@ -10,8 +10,10 @@ import {
   View,
 } from 'react-native';
 
+import { DateReviewPanel } from '@/components/admin/date-review-panel';
 import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { ProofPreview } from '@/components/quests/proof-preview';
+import { FreezeBanner } from '@/components/system/freeze-banner';
 import {
   ADMIN_QUEST_REWARD,
   BODYWEIGHT_EXERCISE_CATALOGUE,
@@ -21,6 +23,7 @@ import {
 } from '@/constants/safety';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
 import { ISO_WEEKDAYS } from '@/constants/weekdays';
+import { DEFAULT_ADMIN_PIN } from '@/db/queries';
 import { useAdmin } from '@/hooks/use-admin';
 import { useResponsive } from '@/hooks/use-responsive';
 import type {
@@ -55,6 +58,7 @@ function formatSubmittedAt(iso: string | null, questDate: string): string {
 
 const PANELS: { key: AdminPanel; label: string; short: string }[] = [
   { key: 'overview', label: 'OVERVIEW', short: 'HOME' },
+  { key: 'date', label: 'DATE', short: 'DATE' },
   { key: 'quests', label: 'QUESTS', short: 'QUESTS' },
   { key: 'bosses', label: 'BOSSES', short: 'BOSS' },
   { key: 'special', label: 'SPECIAL', short: 'SPECIAL' },
@@ -73,7 +77,12 @@ const QUEST_REWARD_OPTIONS = adminQuestRewardOptions();
 export default function AdminScreen() {
   const {
     unlocked,
+    needsPinChange,
     pinError,
+    freeze,
+    gapPreview,
+    dateActionError,
+    dateActionBusy,
     overview,
     templates,
     rewards,
@@ -100,7 +109,10 @@ export default function AdminScreen() {
     specialActionError,
     safetyActionError,
     unlock,
+    changeAdminPin,
     lock,
+    resolveDateGap,
+    recoverDeviceDate,
     toggleReward,
     addReward,
     editReward,
@@ -121,6 +133,9 @@ export default function AdminScreen() {
   } = useAdmin();
   const { isPhone } = useResponsive();
   const [pin, setPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
   const [panel, setPanel] = useState<AdminPanel>('overview');
   const [newTitle, setNewTitle] = useState('');
   const [newCost, setNewCost] = useState('40');
@@ -216,7 +231,7 @@ export default function AdminScreen() {
       <Text style={styles.heading}>[ ADMIN MODE ]</Text>
       <Text style={styles.subheading}>PIN-protected System control panel.</Text>
 
-      {!unlocked && (
+      {!unlocked && !needsPinChange && (
         <View style={styles.pinCard}>
           <Text style={styles.pinLabel}>ENTER ADMIN PIN</Text>
           <TextInput
@@ -231,21 +246,109 @@ export default function AdminScreen() {
             accessibilityLabel="Admin PIN"
             accessibilityHint="Enter the local parent PIN to unlock Admin"
             returnKeyType="done"
+            editable={!pinBusy}
             onSubmitEditing={() => {
-              void unlock(pin);
+              if (pinBusy) return;
+              setPinBusy(true);
+              void unlock(pin).finally(() => setPinBusy(false));
             }}
           />
           {pinError && <Text style={styles.errorMsg}>{pinError}</Text>}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Unlock Admin"
-            style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
-            onPress={() => unlock(pin)}>
-            <Text style={styles.primaryBtnText}>UNLOCK SYSTEM</Text>
+            disabled={pinBusy}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              pinBusy && styles.btnDisabled,
+              pressed && !pinBusy && styles.pressed,
+            ]}
+            onPress={() => {
+              if (pinBusy) return;
+              setPinBusy(true);
+              void unlock(pin).finally(() => setPinBusy(false));
+            }}>
+            <Text style={styles.primaryBtnText}>
+              {pinBusy ? 'CHECKING…' : 'UNLOCK SYSTEM'}
+            </Text>
           </Pressable>
           <Text style={styles.hint}>
-            Local parent gate only — not encrypted auth. Fresh installs use default PIN 1234.
+            Local parent gate only — not encrypted auth. The default PIN {DEFAULT_ADMIN_PIN} must be
+            changed before Admin can be used.
           </Text>
+        </View>
+      )}
+
+      {needsPinChange && (
+        <View style={styles.pinCard}>
+          <Text style={styles.pinLabel}>SET A NEW ADMIN PIN</Text>
+          <Text style={styles.hint}>
+            Default PIN {DEFAULT_ADMIN_PIN} was accepted. Choose a new 4–6 digit PIN before any Admin
+            actions (including date review).
+          </Text>
+          <Text style={styles.hint}>New PIN</Text>
+          <TextInput
+            value={newPin}
+            onChangeText={setNewPin}
+            secureTextEntry
+            keyboardType="number-pad"
+            maxLength={6}
+            placeholder="New PIN"
+            placeholderTextColor={SystemColors.textMuted}
+            style={styles.pinInput}
+            editable={!pinBusy}
+            accessibilityLabel="New Admin PIN"
+          />
+          <Text style={styles.hint}>Confirm new PIN</Text>
+          <TextInput
+            value={confirmNewPin}
+            onChangeText={setConfirmNewPin}
+            secureTextEntry
+            keyboardType="number-pad"
+            maxLength={6}
+            placeholder="Confirm PIN"
+            placeholderTextColor={SystemColors.textMuted}
+            style={styles.pinInput}
+            editable={!pinBusy}
+            accessibilityLabel="Confirm new Admin PIN"
+          />
+          {pinError && <Text style={styles.errorMsg}>{pinError}</Text>}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save new Admin PIN"
+            disabled={pinBusy}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              pinBusy && styles.btnDisabled,
+              pressed && !pinBusy && styles.pressed,
+            ]}
+            onPress={() => {
+              if (pinBusy) return;
+              setPinBusy(true);
+              void changeAdminPin(newPin, confirmNewPin)
+                .then((result) => {
+                  if (result.ok) {
+                    setPin('');
+                    setNewPin('');
+                    setConfirmNewPin('');
+                  }
+                })
+                .finally(() => setPinBusy(false));
+            }}>
+            <Text style={styles.primaryBtnText}>
+              {pinBusy ? 'SAVING…' : 'SAVE NEW PIN & CONTINUE'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              lock();
+              setNewPin('');
+              setConfirmNewPin('');
+              setPin('');
+            }}
+            hitSlop={8}>
+            <Text style={styles.lockBtn}>CANCEL</Text>
+          </Pressable>
         </View>
       )}
 
@@ -261,6 +364,17 @@ export default function AdminScreen() {
               <Text style={styles.lockBtn}>LOCK</Text>
             </Pressable>
           </View>
+
+          {freeze?.freezeReason ? (
+            <Pressable onPress={() => setPanel('date')}>
+              <FreezeBanner
+                freezeReason={freeze.freezeReason}
+                message={freeze.message}
+                deviceDate={freeze.deviceDate}
+                daysAffected={freeze.daysAffected}
+              />
+            </Pressable>
+          ) : null}
 
           <View style={styles.goldBanner}>
             <Text style={styles.goldBannerLabel}>HUNTER GOLD</Text>
@@ -300,7 +414,26 @@ export default function AdminScreen() {
                 value={`${overview.weeklyCompletionRate}%`}
               />
               <OverviewCard label="HUNTER GOLD" value={String(overview.hunterGold)} />
+              {freeze?.freezeReason ? (
+                <OverviewCard
+                  label="DATE FREEZE"
+                  value={
+                    freeze.freezeReason === 'gap_hold' ? 'GAP HOLD' : 'CLOCK ROLLBACK'
+                  }
+                />
+              ) : null}
             </View>
+          )}
+
+          {!loading && panel === 'date' && (
+            <DateReviewPanel
+              freeze={freeze}
+              gapPreview={gapPreview}
+              busy={dateActionBusy}
+              error={dateActionError}
+              onResolveGap={resolveDateGap}
+              onRecoverRollback={recoverDeviceDate}
+            />
           )}
 
           {!loading && panel === 'quests' && (
@@ -1767,6 +1900,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 16,
     fontWeight: '800',
+  },
+  btnDisabled: {
+    opacity: 0.45,
   },
   primaryBtn: {
     backgroundColor: SystemColors.glow,

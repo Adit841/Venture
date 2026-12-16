@@ -53,6 +53,8 @@
     "verify:daily-quests": "bun scripts/verify-daily-quests.ts",
     "verify:migration-v5": "bun scripts/verify-migration-v5.ts",
     "verify:daily-rollover": "bun scripts/verify-daily-rollover.ts",
+    "verify:rollover-freeze": "bun scripts/verify-rollover-freeze.ts",
+    "verify:migration-v17": "bun scripts/verify-migration-v17.ts",
     "verify:reward-engine": "bun scripts/verify-reward-engine.ts",
     "verify:proof-submission": "bun scripts/verify-proof-submission.ts",
     "verify:rank-progression": "bun scripts/verify-rank-progression.ts",

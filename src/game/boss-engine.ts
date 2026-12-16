@@ -2,6 +2,7 @@ import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 
 import { TEXT_LIMITS } from '@/constants/safety';
 import { withDbTransaction } from '@/db/with-db-transaction';
+import { assertNotFrozenForPlay } from '@/game/daily-rollover-engine';
 import { awardQuestRewards } from '@/game/quest-engine';
 import { parseQuestPayout, parseStatRewards } from '@/game/progression-engine';
 import {
@@ -43,7 +44,8 @@ export type BossEngineErrorCode =
   | 'rejection_not_allowed'
   | 'already_claimed'
   | 'claim_failed'
-  | 'hunter_not_found';
+  | 'hunter_not_found'
+  | 'frozen';
 
 export type BossEngineError = {
   ok: false;
@@ -1016,6 +1018,12 @@ export async function completeBossObjective(
 
   try {
     await withDbTransaction(db, async (txn) => {
+      const freeze = await assertNotFrozenForPlay(txn, today);
+      if (!freeze.ok) {
+        outcome = err('frozen', freeze.message);
+        return;
+      }
+
       const row = await txn.getFirstAsync<ProgressRow>(
         `SELECT id, boss_id, objective_id, sort_order, title, description, objective_type,
                 quest_template_id, benchmark_value, benchmark_unit, target_count, status,

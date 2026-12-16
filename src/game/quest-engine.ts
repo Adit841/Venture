@@ -1,12 +1,17 @@
 import type { SQLiteDatabase, SQLiteRunResult } from 'expo-sqlite';
 
 import type { StatKey } from '@/constants/game';
-import { refreshDayOutcomeAndStreakInTxn } from '@/game/daily-rollover-engine';
+import {
+  assertNotFrozenForPlay,
+  isDateClosed,
+  refreshDayOutcomeAndStreakInTxn,
+} from '@/game/daily-rollover-engine';
 import {
   applyXpGain,
   parseQuestPayout,
   parseStatRewards,
 } from '@/game/progression-engine';
+import { getLocalDateString } from '@/utils/local-date';
 import type {
   ApproveQuestResult,
   CompleteQuestInput,
@@ -221,15 +226,27 @@ export async function awardQuestRewards(
 export async function completeQuest(
   db: SQLiteDatabase,
   questId: number,
-  input: CompleteQuestInput = {}
+  input: CompleteQuestInput = {},
+  today: string = getLocalDateString()
 ): Promise<CompleteQuestResult> {
   let outcome: CompleteQuestResult = err('quest_not_found', 'Quest not found');
 
   try {
     await db.withExclusiveTransactionAsync(async (txn) => {
+      const freeze = await assertNotFrozenForPlay(txn, today);
+      if (!freeze.ok) {
+        outcome = err('frozen', freeze.message);
+        return;
+      }
+
       const quest = await loadQuest(txn, questId);
       if (!quest) {
         outcome = err('quest_not_found', `Quest ${questId} was not found`);
+        return;
+      }
+
+      if (await isDateClosed(txn, quest.date)) {
+        outcome = err('date_closed', `Quest date ${quest.date} is closed`);
         return;
       }
 

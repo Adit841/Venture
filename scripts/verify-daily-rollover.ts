@@ -14,6 +14,7 @@ import {
   normalizeRestDay,
   refreshDayOutcomeAndStreak,
   resetDailyRolloverGate,
+  resolveRolloverGap,
   setRestDaySetting,
 } from '../src/game/daily-rollover-engine';
 import { ensureTodayQuests, resetEnsureTodayQuestsGate } from '../src/db/ensure-today-quests';
@@ -33,6 +34,7 @@ function assert(condition: boolean, message: string): void {
 type Settings = {
   rest_day: number;
   last_rollover_date: string | null;
+  rollover_hold_since: string | null;
 };
 
 type QuestInstance = {
@@ -64,6 +66,7 @@ class MemoryDb {
   settings: Settings & { daily_caps: string } = {
     rest_day: 7,
     last_rollover_date: null,
+    rollover_hold_since: null,
     daily_caps: JSON.stringify({
       maxPhysicalQuestsPerDay: 8,
       maxExerciseMinutesPerDay: 90,
@@ -96,6 +99,7 @@ class MemoryDb {
       return {
         rest_day: this.settings.rest_day,
         last_rollover_date: this.settings.last_rollover_date,
+        rollover_hold_since: this.settings.rollover_hold_since,
         daily_caps: this.settings.daily_caps,
       } as T;
     }
@@ -193,10 +197,40 @@ class MemoryDb {
   async runAsync(source: string, ...params: unknown[]) {
     const sql = source.replace(/\s+/g, ' ').trim();
 
+    if (sql.startsWith('UPDATE settings SET last_rollover_date = ?, rest_day = ?, rollover_hold_since = NULL')) {
+      this.settings.last_rollover_date = String(params[0]);
+      this.settings.rest_day = Number(params[1]);
+      this.settings.rollover_hold_since = null;
+      return { changes: 1, lastInsertRowId: 0 };
+    }
+
     if (sql.startsWith('UPDATE settings SET last_rollover_date = ?, rest_day = ?')) {
       this.settings.last_rollover_date = String(params[0]);
       this.settings.rest_day = Number(params[1]);
       return { changes: 1, lastInsertRowId: 0 };
+    }
+
+    if (sql.startsWith('UPDATE settings SET last_rollover_date = ?, rollover_hold_since = NULL')) {
+      this.settings.last_rollover_date = String(params[0]);
+      this.settings.rollover_hold_since = null;
+      return { changes: 1, lastInsertRowId: 0 };
+    }
+
+    if (sql.startsWith('UPDATE settings SET rollover_hold_since = NULL')) {
+      this.settings.rollover_hold_since = null;
+      return { changes: 1, lastInsertRowId: 0 };
+    }
+
+    if (sql.startsWith('UPDATE settings SET rollover_hold_since = ?')) {
+      this.settings.rollover_hold_since = params[0] == null ? null : String(params[0]);
+      return { changes: 1, lastInsertRowId: 0 };
+    }
+
+    if (sql.startsWith('DELETE FROM daily_outcome WHERE date > ?')) {
+      const after = String(params[0]);
+      const before = this.outcomes.length;
+      this.outcomes = this.outcomes.filter((o) => o.date <= after);
+      return { changes: before - this.outcomes.length, lastInsertRowId: 0 };
     }
 
     if (sql.startsWith('UPDATE settings SET last_rollover_date = ?')) {
@@ -228,6 +262,9 @@ class MemoryDb {
       const updatedAt = String(params[3]);
       const existing = this.outcomes.find((o) => o.date === date);
       if (existing) {
+        if (existing.outcome === 'success') {
+          return { changes: 1, lastInsertRowId: 0 };
+        }
         existing.outcome = outcome;
         existing.shield_applied = shieldApplied;
         existing.updated_at = updatedAt;
@@ -302,6 +339,14 @@ class MemoryDb {
       this.hunter = snap.hunter;
       throw error;
     }
+  }
+
+  async withExclusiveTransactionAsync(
+    task: (db: MemoryDb) => Promise<void>
+  ): Promise<void> {
+    await this.withTransactionAsync(async () => {
+      await task(this);
+    });
   }
 
   seedInstances(
@@ -415,6 +460,7 @@ assert(getLocalIsoWeekday(today) === 3, 'fixture today is Wednesday');
 }
 
 // --- 2–8, 13, 15–17: success / fail / rest / missing / multi / pending / awaiting / idempotent ---
+// Gap > 2 holds; parent Missed resolve closes the same dates the old auto path did.
 {
   const memory = new MemoryDb();
   memory.settings.rest_day = 7; // Sunday
@@ -444,10 +490,22 @@ assert(getLocalIsoWeekday(today) === 3, 'fixture today is Wednesday');
   const goldBefore = memory.hunter.gold;
 
   resetDailyRolloverGate();
-  const result = await ensureDailyRollover(dbOf(memory), today);
+  const held = await ensureDailyRollover(dbOf(memory), today);
+  assert(held.processedDates.length === 0, 'gap > 2 holds instead of auto-processing');
+  assert(memory.settings.rollover_hold_since === '2026-05-09', 'hold persisted at cursor');
+  assert(memory.settings.last_rollover_date === '2026-05-09', 'cursor unchanged while held');
+
+  const resolved = await resolveRolloverGap(dbOf(memory), {
+    decision: 'missed',
+    pinConfirmed: true,
+    deviceDateConfirmed: true,
+    today,
+  });
+  assert(resolved.ok === true, 'parent Missed resolve succeeds');
   assert(
-    result.processedDates.join(',') === '2026-05-09,2026-05-10,2026-05-11,2026-05-12',
-    `processed chronological got ${result.processedDates.join(',')}`
+    resolved.ok &&
+      resolved.processedDates.join(',') === '2026-05-09,2026-05-10,2026-05-11,2026-05-12',
+    `processed chronological got ${resolved.ok ? resolved.processedDates.join(',') : ''}`
   );
 
   const byDate = Object.fromEntries(memory.outcomes.map((o) => [o.date, o]));

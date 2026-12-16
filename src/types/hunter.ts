@@ -135,7 +135,7 @@ export type Settings = {
 
 export type DailyOutcome = {
   date: string;
-  outcome: 'success' | 'failed' | 'rest';
+  outcome: 'success' | 'failed' | 'rest' | 'excused';
   shieldApplied: boolean;
   updatedAt: string;
 };
@@ -368,4 +368,5 @@ export type AdminPanel =
   | 'rewards'
   | 'approvals'
   | 'ranks'
+  | 'date'
   | 'settings';

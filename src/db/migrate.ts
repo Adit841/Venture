@@ -13,7 +13,7 @@ import {
 import { DEFAULT_DAILY_CAPS, WORKLOAD_LIMITS } from '@/constants/safety';
 import { addLocalDays } from '@/utils/local-date';
 
-const DATABASE_VERSION = 16;
+const DATABASE_VERSION = 17;
 
 /** Fallback when a legacy reward_request has no matching reward row. */
 export const MISSING_REWARD_TITLE_FALLBACK = '[Missing reward]';
@@ -85,6 +85,30 @@ export async function hasPhase2Schema(db: SQLiteDatabase): Promise<boolean> {
     return false;
   }
   return columns.some((column) => column.name === 'last_rollover_date');
+}
+
+/**
+ * Phase 17: persist gap-hold cursor for large calendar jumps.
+ * `daily_outcome.outcome` stays unconstrained TEXT (allows `excused`).
+ */
+export async function ensurePhase17Schema(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
+  if (columns.length === 0) {
+    return;
+  }
+
+  const hasHoldSince = columns.some((column) => column.name === 'rollover_hold_since');
+  if (!hasHoldSince) {
+    await db.execAsync(`ALTER TABLE settings ADD COLUMN rollover_hold_since TEXT`);
+  }
+}
+
+export async function hasPhase17Schema(db: SQLiteDatabase): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(settings)`);
+  if (columns.length === 0) {
+    return false;
+  }
+  return columns.some((column) => column.name === 'rollover_hold_since');
 }
 
 /**
@@ -934,6 +958,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
     currentDbVersion = 16;
   }
 
+  if (currentDbVersion === 16) {
+    // Phase 17: persist rollover gap hold. Additive only — hunter XP/gold/streak untouched.
+    await ensurePhase17Schema(db);
+    currentDbVersion = 17;
+  }
+
   if (currentDbVersion !== DATABASE_VERSION) {
     throw new Error(
       `DB migration incomplete: reached version ${currentDbVersion}, expected ${DATABASE_VERSION}`
@@ -953,4 +983,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_instance_template_date
   await ensureRankRequirementSeeds(db);
   await ensurePhase6Schema(db);
   await ensurePhase7Schema(db);
+  await ensurePhase17Schema(db);
 }

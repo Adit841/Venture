@@ -1,6 +1,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { getRestDaySetting } from '@/game/daily-rollover-engine';
+import {
+  assertNotFrozenForPlay,
+  getRestDaySetting,
+  isDateClosed,
+} from '@/game/daily-rollover-engine';
 import {
   getDailyCaps,
   selectTemplatesWithinWorkload,
@@ -68,6 +72,15 @@ async function ensureTodayQuestsOnce(
   db: SQLiteDatabase,
   today: string
 ): Promise<EnsureTodayQuestsResult> {
+  const freeze = await assertNotFrozenForPlay(db, today);
+  if (!freeze.ok) {
+    return { date: today, createdCount: 0, skippedCount: 0, deferredByWorkload: 0 };
+  }
+
+  if (await isDateClosed(db, today)) {
+    return { date: today, createdCount: 0, skippedCount: 0, deferredByWorkload: 0 };
+  }
+
   const restDay = await getRestDaySetting(db);
   if (getLocalIsoWeekday(today) === restDay) {
     // Configured weekly rest day — no daily instances.

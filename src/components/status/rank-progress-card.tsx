@@ -17,6 +17,8 @@ type RankProgressCardProps = {
   currentRank: string;
   level: number;
   submitting?: boolean;
+  /** When true, trial submit stays off (system freeze). */
+  actionsDisabled?: boolean;
   onSubmitTrial?: (input: { note?: string }) => Promise<unknown>;
 };
 
@@ -25,6 +27,7 @@ export function RankProgressCard({
   currentRank,
   level,
   submitting,
+  actionsDisabled = false,
   onSubmitTrial,
 }: RankProgressCardProps) {
   const [note, setNote] = useState('');
@@ -46,7 +49,8 @@ export function RankProgressCard({
     (trialUiStatus === 'eligible' || trialUiStatus === 'rejected') &&
     Boolean(onSubmitTrial) &&
     !submitting &&
-    !busy;
+    !busy &&
+    !actionsDisabled;
 
   return (
     <View style={styles.card}>
@@ -108,6 +112,13 @@ export function RankProgressCard({
       {trialUiStatus === 'submitted' && (
         <Text style={styles.hint}>Waiting for parent review. Rank stays {currentRank}.</Text>
       )}
+
+      {actionsDisabled &&
+        (trialUiStatus === 'eligible' || trialUiStatus === 'rejected') && (
+          <Text style={styles.hint}>
+            System frozen — rank trials unlock again after a parent clears the date review in Admin.
+          </Text>
+        )}
 
       {canSubmit && (
         <View style={styles.submitBlock}>

@@ -4,11 +4,14 @@ import { ScreenScaffold } from '@/components/layout/screen-scaffold';
 import { ScreenReveal } from '@/components/motion/screen-reveal';
 import { RankProgressCard } from '@/components/status/rank-progress-card';
 import { StatusWindow } from '@/components/status/status-window';
+import { FreezeBanner } from '@/components/system/freeze-banner';
 import { Fonts, Spacing, SystemColors } from '@/constants/theme';
+import { useRolloverFreeze } from '@/hooks/use-rollover-freeze';
 import { useStatusSnapshot } from '@/hooks/use-status-snapshot';
 
 export default function StatusScreen() {
   const { snapshot, loading, error, submitTrial } = useStatusSnapshot();
+  const { freeze, frozen } = useRolloverFreeze();
 
   return (
     <ScreenScaffold>
@@ -19,6 +22,17 @@ export default function StatusScreen() {
         <Text style={styles.subheading} data-reveal="">
           Hunter Training Protocol
         </Text>
+
+        {!loading && freeze?.freezeReason ? (
+          <View data-reveal="">
+            <FreezeBanner
+              freezeReason={freeze.freezeReason}
+              message={freeze.message}
+              deviceDate={freeze.deviceDate}
+              daysAffected={freeze.daysAffected}
+            />
+          </View>
+        ) : null}
 
         {loading && (
           <View style={styles.centerBox} data-reveal="">
@@ -40,6 +54,7 @@ export default function StatusScreen() {
               rankProgress={snapshot.rankProgress}
               currentRank={snapshot.hunter.rank}
               level={snapshot.hunter.level}
+              actionsDisabled={frozen}
               onSubmitTrial={submitTrial}
             />
           </View>

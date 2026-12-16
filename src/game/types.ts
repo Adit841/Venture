@@ -37,7 +37,9 @@ export type QuestEngineErrorCode =
   | 'hunter_not_found'
   | 'approval_not_allowed'
   | 'rejection_not_allowed'
-  | 'claim_failed';
+  | 'claim_failed'
+  | 'frozen'
+  | 'date_closed';
 
 export type QuestEngineError = {
   ok: false;
